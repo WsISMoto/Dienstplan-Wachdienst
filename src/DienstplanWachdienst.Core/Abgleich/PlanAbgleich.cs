@@ -22,6 +22,9 @@ public interface IAbgleichFragen
     Task<bool?> ErsterAbgleichAsync();
 }
 
+/// <summary>Wem gehört die Sperre gerade? Unklar = nicht feststellbar (Netz, Serverfehler, beschädigte Datei).</summary>
+public enum SperrLage { Meine, Verloren, Unklar }
+
 public enum AbgleichZustand
 {
     /// <summary>Dieser PC hält die Sperre und darf bearbeiten.</summary>
@@ -89,7 +92,11 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
         return new JsonObject { ["editor"] = lokal.Bearbeiter, ["host"] = Host, ["since"] = seit ?? jetzt, ["beat"] = jetzt };
     }
 
-    private bool IstMeine(JsonObject? s) => s is not null && s.Text("editor") == lokal.Bearbeiter && s.Text("host") == Host;
+    /// <summary>Bearbeiter-Name, unter dem die Sperre angelegt wurde (er kann in den Einstellungen inzwischen geändert sein).</summary>
+    public string? SperreAls { get; init; }
+
+    private bool IstMeine(JsonObject? s) =>
+        s is not null && (s.Text("editor") == lokal.Bearbeiter || s.Text("editor") == SperreAls) && s.Text("host") == Host;
 
     private static string Wer(JsonObject s) =>
         $"{s.Text("editor", "?")} (seit {s.Text("since", "?").Replace('T', ' ')[..Math.Min(16, s.Text("since", "?").Length)]} UTC)";
@@ -150,6 +157,7 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
             || string.IsNullOrWhiteSpace(lokal.Bearbeiter))
             return new(AbgleichZustand.NurLesen, "Nextcloud-Zugang, Ordner oder Bearbeiter-Name fehlt", null);
         fragen.Status("Nextcloud: verbinde …");
+        var meine = false;
         try
         {
             string? gefunden = null;
@@ -174,7 +182,6 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
             if (st is 401 or 403) throw new AbgleichFehler("Anmeldung abgelehnt – Benutzer/App-Passwort prüfen");
             if (st is not (200 or 404)) throw new AbgleichFehler($"Antwort HTTP {st} – URL und Ordner prüfen");
 
-            var meine = false;
             if (info is null)
             {
                 meine = Ok(await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt(), nurWennNeu: true).ConfigureAwait(false));
@@ -217,7 +224,8 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
                             if (wahl == SperrWahl.Beenden) return new(AbgleichZustand.Beenden, "", null, gefunden);
                             meine = wahl == SperrWahl.Uebernehmen;
                         }
-                        if (meine) await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt()).ConfigureAwait(false);
+                        if (meine && await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt()).ConfigureAwait(false) is var stS && !Ok(stS))
+                            throw new AbgleichFehler($"Sperre nicht gespeichert (HTTP {stS})");
                     }
                 }
             }
@@ -240,11 +248,17 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
                     nehmen = a.Value;
                 }
                 if (nehmen) neu = Plandaten.AusJson(remote);
-                else await JsonSchreibenAsync(Pfad(DatenName), lokalerPlan.GemeinsamerTeil()).ConfigureAwait(false);
+                else await PlanHochladenAsync(lokalerPlan).ConfigureAwait(false);
             }
-            else if (stD == 404 && meine)
+            else if (stD != 404)   // nur 404 heißt „noch kein Plan“ – sonst würde der gemeinsame Plan überschrieben
             {
-                await JsonSchreibenAsync(Pfad(DatenName), lokalerPlan.GemeinsamerTeil()).ConfigureAwait(false);
+                Sichern(roh);
+                throw new AbgleichFehler(stD == 200 ? $"{DatenName} auf der Nextcloud ist leer oder beschädigt – bitte eine ältere " +
+                                                      "Version der Datei in der Nextcloud wiederherstellen" : $"{DatenName}: HTTP {stD}");
+            }
+            else if (meine)
+            {
+                await PlanHochladenAsync(lokalerPlan).ConfigureAwait(false);
             }
             return meine
                 ? new(AbgleichZustand.Bearbeiten, "", neu, gefunden)
@@ -252,23 +266,37 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or AbgleichFehler)
         {
+            if (meine) await SperreFreigebenAsync().ConfigureAwait(false);   // schreibgeschützt: andere nicht aussperren
             var text = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden }
                 ? "Anmeldung abgelehnt – Benutzer/App-Passwort prüfen" : e.Message;
             return new(AbgleichZustand.NurLesen, "Nextcloud nicht erreichbar", null) { Fehler = text };
         }
     }
 
-    /// <summary>Sperre erneuern (alle 10 Minuten, behält „since“).</summary>
-    public async Task HerzschlagAsync()
+    /// <summary>
+    /// Hält dieser PC die Sperre noch? Fehlt sie, hat sie inzwischen jemand übernommen und wieder freigegeben – der Plan hier
+    /// kann dann veraltet sein.
+    /// </summary>
+    private async Task<(SperrLage Lage, string Wer, JsonObject? Info)> SperreLesenAsync()
+    {
+        var (st, info, _) = await JsonLesenAsync(Pfad(SperrName)).ConfigureAwait(false);
+        if (info is not null) return (IstMeine(info) ? SperrLage.Meine : SperrLage.Verloren, info.Text("editor", "?"), info);
+        return (st == 404 ? SperrLage.Verloren : SperrLage.Unklar, "", null);
+    }
+
+    /// <summary>Sperre erneuern (alle 10 Minuten, behält „since“) – nur die eigene, nie eine inzwischen übernommene.</summary>
+    public async Task<(SperrLage Lage, string Wer)> HerzschlagAsync()
     {
         try
         {
-            var (_, info, _) = await JsonLesenAsync(Pfad(SperrName)).ConfigureAwait(false);
-            var seit = info is not null && info.Text("editor") == lokal.Bearbeiter ? info.Text("since") : null;
-            await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt(string.IsNullOrEmpty(seit) ? null : seit)).ConfigureAwait(false);
+            var (lage, wer, info) = await SperreLesenAsync().ConfigureAwait(false);
+            if (lage == SperrLage.Meine)
+                await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt(info!.Text("since") is { Length: > 0 } seit ? seit : null)).ConfigureAwait(false);
+            return (lage, wer);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
+            return (SperrLage.Unklar, "");   // nächster Versuch in 10 Minuten
         }
     }
 
@@ -278,12 +306,24 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
         try
         {
             var (_, info, _) = await JsonLesenAsync(Pfad(SperrName)).ConfigureAwait(false);
-            if (info is not null && info.Text("editor") == lokal.Bearbeiter)
+            if (IstMeine(info))
                 await dav.LoeschenAsync(Pfad(SperrName)).ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
         }
+    }
+
+    /// <summary>
+    /// Plan hochladen, aber nur solange dieser PC die Sperre hält. Wirft <see cref="SperreVerlorenFehler"/>, wenn sie weg ist.
+    /// shortcut: zwischen Prüfen und Schreiben bleiben Sekundenbruchteile; bei Bedarf ETag (If-Match) mitführen.
+    /// </summary>
+    public async Task PlanHochladenMitSperreAsync(Plandaten plan)
+    {
+        var (lage, wer, _) = await SperreLesenAsync().ConfigureAwait(false);
+        if (lage == SperrLage.Verloren) throw new SperreVerlorenFehler(wer);
+        if (lage == SperrLage.Unklar) throw new AbgleichFehler($"{SperrName} nicht lesbar");
+        await PlanHochladenAsync(plan).ConfigureAwait(false);
     }
 
     /// <summary>Plan hochladen. Wirft <see cref="AbgleichFehler"/> bzw. Netzwerkfehler.</summary>
@@ -419,4 +459,10 @@ public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? 
     }
 }
 
-public sealed class AbgleichFehler(string text) : Exception(text);
+public class AbgleichFehler(string text) : Exception(text);
+
+/// <summary>Ein anderer Bearbeiter hat die Sperre übernommen (<paramref name="wer"/> = "": und schon wieder freigegeben).</summary>
+public sealed class SperreVerlorenFehler(string wer) : AbgleichFehler("Sperre übernommen")
+{
+    public string Wer { get; } = wer;
+}

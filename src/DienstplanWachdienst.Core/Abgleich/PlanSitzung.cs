@@ -21,17 +21,18 @@ public sealed class PlanSitzung
     public static readonly TimeSpan ErsterPortalAbruf = TimeSpan.FromSeconds(3);
 
     private readonly Ablage _ablage;
-    private readonly Func<LokaleDaten, PlanAbgleich> _abgleichFabrik;
+    private readonly Func<LokaleDaten, string?, PlanAbgleich> _abgleichFabrik;
+    private string? _sperreAls;   // Bearbeiter-Name in unserer Sperre
     private bool _portalLaeuft;
 
-    public PlanSitzung(Ablage ablage, GeladeneDaten geladen, Func<LokaleDaten, PlanAbgleich>? abgleichFabrik = null)
+    public PlanSitzung(Ablage ablage, GeladeneDaten geladen, Func<LokaleDaten, string?, PlanAbgleich>? abgleichFabrik = null)
     {
         _ablage = ablage;
         Plan = geladen.Plan;
         Lokal = geladen.Lokal;
         RueckgaengigVergessen();
-        _abgleichFabrik = abgleichFabrik ?? (l => new PlanAbgleich(new WebDav(l.Zugang), l,
-            Path.Combine(ablage.Ordner, "Sicherungen")));
+        _abgleichFabrik = abgleichFabrik ?? ((l, als) => new PlanAbgleich(new WebDav(l.Zugang), l,
+            Path.Combine(ablage.Ordner, "Sicherungen")) { SperreAls = als });
     }
 
     public Plandaten Plan { get; private set; }
@@ -86,7 +87,40 @@ public sealed class PlanSitzung
         ZustandGeaendert?.Invoke();
     }
 
-    private PlanAbgleich Abgleich() => _abgleichFabrik(Lokal);
+    private PlanAbgleich Abgleich() => _abgleichFabrik(Lokal, _sperreAls);
+
+    /// <summary>Ein anderer hat den Plan übernommen – dieser PC ist jetzt schreibgeschützt (Text für eine Meldung).</summary>
+    public event Action<string>? SperreVerloren;
+
+    /// <summary>Nicht mehr hochladen, das würde die Änderungen des anderen überschreiben. Eigene ungespeicherte Änderungen
+    /// bleiben als Datei erhalten, denn „Aktualisieren“ ersetzt den Plan auf diesem PC.</summary>
+    private void SperreVerlorenBehandeln(string wer)
+    {
+        if (!SperreGehalten) return;
+        SperreGehalten = false;
+        _sperreAls = null;
+        var text = (wer.Length > 0 ? $"{wer} hat den Plan übernommen." : "Der Plan wurde inzwischen an einem anderen Gerät bearbeitet.") +
+                   " Dieser PC zeigt ihn nur noch an. Mit „Aktualisieren“ lädst du den neuen Stand.";
+        if (Ungespeichert)
+        {
+            try
+            {
+                var ordner = Path.Combine(_ablage.Ordner, "Sicherungen");
+                Directory.CreateDirectory(ordner);
+                var datei = Path.Combine(ordner, $"nicht-hochgeladen_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.json");
+                File.WriteAllBytes(datei, Json.Bytes(Plan.GemeinsamerTeil()));
+                text += $"\n\nDeine letzten Änderungen wurden nicht in den gemeinsamen Plan übernommen. Bitte trage sie danach neu ein. " +
+                        $"Eine Kopie deines Stands liegt hier:\n{datei}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                text += $"\n\nDeine letzten Änderungen wurden nicht in den gemeinsamen Plan übernommen, und die Kopie ließ sich nicht " +
+                        $"speichern ({ex.Message}). Bitte notiere sie, bevor du aktualisierst.";
+            }
+        }
+        NurLesenSetzen(wer.Length > 0 ? $"gesperrt von {wer}" : "Plan wurde anderswo bearbeitet");
+        SperreVerloren?.Invoke(text);
+    }
 
     /// <summary>Zugriff auf Portal-Dateien (Soll/Ist, Eingangsordner) – braucht den Nextcloud-Zugang, nicht die Sperre.</summary>
     public PlanAbgleich Portal() => Abgleich();
@@ -125,6 +159,7 @@ public sealed class PlanSitzung
         if (e.Zustand == AbgleichZustand.Bearbeiten)
         {
             SperreGehalten = true;
+            _sperreAls = Lokal.Bearbeiter;
             BearbeitenErlauben();
             Status("Nextcloud: verbunden – du bearbeitest den Plan ✓");
             MailGeaendert = await MailAdressenAbgleichenAsync();
@@ -394,11 +429,16 @@ public sealed class PlanSitzung
         if (!AbgleichAktiv || !Ungespeichert) return true;
         try
         {
-            await Abgleich().PlanHochladenAsync(Plan);
+            await Abgleich().PlanHochladenMitSperreAsync(Plan);
             await OffeneDiensteAblegenAsync();
             Ungespeichert = false;
             Status($"Nextcloud: gespeichert ✓ {DateTime.Now:HH:mm:ss}");
             return true;
+        }
+        catch (SperreVerlorenFehler ex)
+        {
+            SperreVerlorenBehandeln(ex.Wer);
+            return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or AbgleichFehler)
         {
@@ -409,7 +449,11 @@ public sealed class PlanSitzung
 
     public async Task HerzschlagAsync()
     {
-        if (SperreGehalten) await Abgleich().HerzschlagAsync();
+        if (!SperreGehalten) return;
+        var name = Lokal.Bearbeiter;
+        var (lage, wer) = await Abgleich().HerzschlagAsync();
+        if (lage == SperrLage.Verloren) SperreVerlorenBehandeln(wer);
+        else if (lage == SperrLage.Meine && SperreGehalten) _sperreAls = name;
     }
 
     public async Task SperreFreigebenAsync()
@@ -461,17 +505,14 @@ public sealed class PlanSitzung
 
             var erledigt = new List<PortalErgebnis>();
             var texte = new List<string>();
-            var geaendert = false;
+            var vorher = Plan.Wurzel.ToJsonString();
             foreach (var a in liste)
             {
-                var monat = a.Inhalt.Text("monat");
-                var vorher = Plan.Plaene[monat]?.ToJsonString();
                 var (ok, text) = PlanAbgleich.PortalAenderungAnwenden(Plan, a.Inhalt, Zustimmungen, Arbeitszeit);
-                geaendert |= !JsonNode.DeepEquals(vorher is null ? null : JsonNode.Parse(vorher), Plan.Plaene[monat]);
                 erledigt.Add(new PortalErgebnis(a.Datei, PlanAbgleich.ErgebnisId(a), ok, text));
                 texte.Add((ok ? "✓ " : "✗ ") + text);
             }
-            if (geaendert)
+            if (Plan.Wurzel.ToJsonString() != vorher)
             {
                 RueckgaengigVergessen();
                 _ablage.Speichern(Plan, Lokal);

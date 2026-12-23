@@ -37,7 +37,7 @@ public class SitzungTests : IDisposable
         g.Lokal.NurAnsehen = betrachter;
         g.Lokal.PortalAn = portal;
         g.Plan.Wurzel.Liste("employees").Add(new JsonObject { ["id"] = "e1", ["name"] = "Ben" });
-        return new PlanSitzung(ablage, g, l => new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, _nc), l) { PortalWarten = TimeSpan.Zero });
+        return new PlanSitzung(ablage, g, (l, als) => new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, _nc), l) { PortalWarten = TimeSpan.Zero, SperreAls = als });
     }
 
     [Fact]
@@ -247,6 +247,63 @@ public class SitzungTests : IDisposable
         Assert.False(_nc.Dateien.ContainsKey($"{O}/aenderungen/x1.json"));
         Assert.True(_nc.Dateien.ContainsKey($"{O}/aenderungen/ergebnis/x1.json"));
         Assert.StartsWith("Aus dem Portal: ✓", s.StatusText);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // Chef hat schon wieder geschlossen
+    public async Task Uebernommene_Sperre_schuetzt_den_Plan_des_anderen(bool nochGesperrt)
+    {
+        var s = Sitzung();
+        await s.VerbindenAsync(new Fragen());
+        const string chefPlan = """{"employees":[{"id":"e1","name":"Ben"}],"plans":{"2026-12":{"e1":{"9":"CHEF"}}}}""";
+        if (nochGesperrt) _nc.Setzen($"{O}/sperre.json", $$"""{"editor":"Chef","host":"PC-X","since":"x","beat":"{{PlanAbgleich.UtcJetzt()}}"}""");
+        else _nc.Dateien.Remove($"{O}/sperre.json");
+        _nc.Setzen($"{O}/daten.json", chefPlan);
+        string? meldung = null;
+        s.SperreVerloren += t => meldung = t;
+
+        s.Plan.Setzen("2026-12", "e1", 3, "T1");
+        s.Gespeichert();
+        Assert.False(await s.HochladenAsync());
+        await s.HerzschlagAsync();
+        await s.SperreFreigebenAsync();
+        Assert.Equal(chefPlan, _nc.Text($"{O}/daten.json"));
+        Assert.Equal(nochGesperrt, _nc.Dateien.ContainsKey($"{O}/sperre.json"));
+        Assert.Equal(PlanAnzeige.Gesperrt, s.Anzeige);
+        Assert.Contains("nicht in den gemeinsamen Plan", meldung);
+        Assert.Contains("\"T1\"", File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(_ordner, "Sicherungen"), "nicht-hochgeladen_*"))));
+    }
+
+    [Fact]
+    public async Task Neuer_Bearbeiter_Name_verliert_die_Sperre_nicht()
+    {
+        var s = Sitzung();
+        await s.VerbindenAsync(new Fragen());
+        s.Lokal.Bearbeiter = "Neuer Name";
+        s.Plan.Setzen("2026-12", "e1", 3, "T1");
+        s.Gespeichert();
+        Assert.True(await s.HochladenAsync());
+        await s.HerzschlagAsync();
+        Assert.Contains("Neuer Name", _nc.Text($"{O}/sperre.json"));
+        Assert.True(s.AbgleichAktiv);
+        await s.SperreFreigebenAsync();
+        Assert.False(_nc.Dateien.ContainsKey($"{O}/sperre.json"));
+    }
+
+    [Theory]
+    [InlineData("{ kaputt")]
+    [InlineData("")]
+    public async Task Beschaedigter_Plan_wird_nicht_ueberschrieben(string inhalt)
+    {
+        var s = Sitzung();
+        _nc.Setzen($"{O}/daten.json", inhalt);
+        string? fehler = null;
+        await s.VerbindenAsync(new Fragen(), m => fehler = m);
+        Assert.True(s.NurLesen);
+        Assert.Contains("beschädigt", fehler);
+        Assert.Equal(inhalt, _nc.Text($"{O}/daten.json"));
+        Assert.False(_nc.Dateien.ContainsKey($"{O}/sperre.json"));
     }
 
     [Fact]

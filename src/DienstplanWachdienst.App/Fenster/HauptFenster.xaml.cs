@@ -45,6 +45,7 @@ public partial class HauptFenster : Window
             if (S.Lokal.AbgleichAn && S.Lokal.NurAnsehen) await VerbindenAsync();
         };
         S.ZustandGeaendert += AbgleichAnzeigen;
+        S.SperreVerloren += text => Dispatcher.BeginInvoke(() => { ZeitgeberAnhalten(); _dialoge.FehlerMelden(text); });
         S.PlanGeaendert += () => Dispatcher.BeginInvoke(new Action(Neuzeichnen));
         AbgleichAnzeigen();
 
