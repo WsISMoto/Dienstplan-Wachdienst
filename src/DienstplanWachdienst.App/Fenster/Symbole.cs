@@ -6,7 +6,8 @@ using System.Windows.Shapes;
 namespace DienstplanWachdienst.App.Fenster;
 
 /// <summary>
-/// Linien-Icons im Stil von Lucide (24er-Raster, Strich 1,5, runde Enden) statt Emoji –
+/// Linien-Icons (24er-Raster, Strich 1,5, runde Enden) statt Emoji,
+/// nach Lucide (ISC, teilweise MIT/Feather), Lizenztext in docs/lizenzen/Lucide.txt.
 /// Farbe kommt aus einem Theme-Schlüssel, damit hell/dunkel wirkt.
 /// </summary>
 public static class Symbole

@@ -10,6 +10,7 @@ Die Lizenz dieses Projekts gilt nicht für die folgenden Bestandteile. Für sie 
 | [PDFsharp und MigraDoc](https://github.com/empira/PDFsharp) | MIT | empira Software GmbH |
 | [ExcelDataReader](https://github.com/ExcelDataReader/ExcelDataReader) | MIT | ExcelDataReader developers |
 | [Google OR-Tools](https://github.com/google/or-tools) | Apache 2.0 | Google LLC |
+| [Lucide](https://github.com/lucide-icons/lucide) (Linien-Icons, teilweise angepasst) | ISC, teilweise MIT | Lucide Icons and Contributors, Cole Bemis (Feather) |
 
 ## In Google OR-Tools enthalten
 
@@ -35,6 +36,7 @@ Diese Bestandteile sind unverändert übernommen. Ihr Quellcode ist über die Li
 - [Eclipse Public License 2.0](docs/lizenzen/EPL-2.0.txt)
 - [Mozilla Public License 2.0](docs/lizenzen/MPL-2.0.txt)
 - [Boost Software License 1.0](docs/lizenzen/BSL-1.0.txt)
+- [Lucide (ISC und MIT)](docs/lizenzen/Lucide.txt)
 
 ### MIT (jeweils mit dem oben genannten Rechteinhaber)
 

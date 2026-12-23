@@ -6,7 +6,7 @@
     <Company>Dienstplan Wachdienst</Company>
     <Product>Dienstplan Wachdienst</Product>
     <Copyright>MIT mit Commons Clause</Copyright>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <!-- Keine Quellpfade des Bau-PCs in den Programmdateien (nur Release: die XAML-Tests brauchen den echten Pfad) -->
     <PathMap Condition="'$(Configuration)' == 'Release'">$(MSBuildThisFileDirectory)=/_/</PathMap>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
