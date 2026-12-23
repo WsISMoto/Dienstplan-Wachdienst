@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Oberfläche (WPF) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Dienstplan-Wachdienst</AssemblyName>
+    <RootNamespace>DienstplanWachdienst.App</RootNamespace>
+    <ApplicationIcon>dienstplan.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="dienstplan.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DienstplanWachdienst.Common\DienstplanWachdienst.Common.csproj" />
+    <ProjectReference Include="..\DienstplanWachdienst.Common.Wpf\DienstplanWachdienst.Common.Wpf.csproj" />
+    <ProjectReference Include="..\DienstplanWachdienst.Core\DienstplanWachdienst.Core.csproj" />
+  </ItemGroup>
+</Project>

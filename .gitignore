@@ -1,0 +1,15 @@
+# Bauergebnisse
+bin/
+obj/
+/publish/
+/ausgabe/
+*.exe
+
+# Zugangsdaten und Pläne gehören nie ins Repository
+*.pfx
+*.p12
+lokal.json
+daten.json
+
+.vs/
+*.user

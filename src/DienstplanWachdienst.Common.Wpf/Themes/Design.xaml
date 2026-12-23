@@ -1,0 +1,14 @@
+<!--
+  Einstiegspunkt des Designs (Farben hell + Stile) für einfache Programme.
+  Empfohlen in App.xaml (damit der Wechsel hell/dunkel sicher alle DynamicResource-Bindungen erreicht):
+    <ResourceDictionary Source="pack://application:,,,/DienstplanWachdienst.Common.Wpf;component/Themes/Farben.Hell.xaml"/>
+    <ResourceDictionary Source="pack://application:,,,/DienstplanWachdienst.Common.Wpf;component/Themes/Steuerelemente.xaml"/>
+  Das Farbschema setzt DienstplanWachdienst.Common.Wpf.Design.Anwenden(...) zur Laufzeit.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/DienstplanWachdienst.Common.Wpf;component/Themes/Farben.Hell.xaml"/>
+        <ResourceDictionary Source="pack://application:,,,/DienstplanWachdienst.Common.Wpf;component/Themes/Steuerelemente.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>

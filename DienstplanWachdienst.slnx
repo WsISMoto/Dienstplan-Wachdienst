@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/DienstplanWachdienst.App/DienstplanWachdienst.App.csproj" />
+  <Project Path="src/DienstplanWachdienst.Common/DienstplanWachdienst.Common.csproj" />
+  <Project Path="src/DienstplanWachdienst.Common.Wpf/DienstplanWachdienst.Common.Wpf.csproj" />
+  <Project Path="src/DienstplanWachdienst.Core/DienstplanWachdienst.Core.csproj" />
+  <Project Path="src/DienstplanWachdienst.Tests/DienstplanWachdienst.Tests.csproj" />
+</Solution>

@@ -1,0 +1,38 @@
+<!--
+  Design „ruhig“ – Farben HELL.
+  Nur die Werte ändern, die Schlüssel bleiben gleich (Farben.Dunkel.xaml hat dieselben Schlüssel).
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Color x:Key="Dw.Farbe.Akzent">#FF1F4E79</Color>
+
+    <SolidColorBrush x:Key="Dw.Hintergrund" Color="#FFF4F6F9"/>
+    <SolidColorBrush x:Key="Dw.Flaeche" Color="#FFFFFFFF"/>
+    <!-- erhöht: aktive Zeile, Zweitknopf, Hover -->
+    <SolidColorBrush x:Key="Dw.FlaecheHover" Color="#FFECEFF4"/>
+    <!-- Feldrand (Eingaben, gut sichtbar) -->
+    <SolidColorBrush x:Key="Dw.Rand" Color="#FFCBD2DC"/>
+    <!-- Haarlinie statt Schatten (Karten, Trenner): Text mit 8 % Deckkraft -->
+    <SolidColorBrush x:Key="Dw.Haarlinie" Color="#14111827"/>
+    <SolidColorBrush x:Key="Dw.Text" Color="#FF111827"/>
+    <SolidColorBrush x:Key="Dw.Text2" Color="#FF4B5565"/>
+    <SolidColorBrush x:Key="Dw.TextGedimmt" Color="#FF6B7487"/>
+
+    <SolidColorBrush x:Key="Dw.Akzent" Color="{StaticResource Dw.Farbe.Akzent}"/>
+    <SolidColorBrush x:Key="Dw.AkzentText" Color="#FFFFFFFF"/>
+    <!-- roter Streifen über der Kopfzeile / aktive Markierung (Markenfarbe) -->
+    <SolidColorBrush x:Key="Dw.Markenrot" Color="#FFC00000"/>
+
+    <SolidColorBrush x:Key="Dw.Kopfzeile" Color="#FF1F4E79"/>
+    <SolidColorBrush x:Key="Dw.KopfzeileText" Color="#FFFFFFFF"/>
+
+    <SolidColorBrush x:Key="Dw.Seitenleiste" Color="#FF1F4E79"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteHover" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteAktiv" Color="#24FFFFFF"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteText" Color="#FFFFFFFF"/>
+
+    <SolidColorBrush x:Key="Dw.Alarm" Color="#FFC00000"/>
+    <SolidColorBrush x:Key="Dw.Warnung" Color="#FFB86A1B"/>
+    <SolidColorBrush x:Key="Dw.Ok" Color="#FF2E7D32"/>
+    <SolidColorBrush x:Key="Dw.Info" Color="#FF2E75B6"/>
+</ResourceDictionary>

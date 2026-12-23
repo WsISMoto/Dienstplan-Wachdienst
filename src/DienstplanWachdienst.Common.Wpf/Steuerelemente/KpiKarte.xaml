@@ -1,0 +1,21 @@
+<UserControl x:Class="DienstplanWachdienst.Common.Wpf.Steuerelemente.KpiKarte"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Wurzel" MinWidth="180">
+    <Border Style="{DynamicResource Dw.Stil.Karte}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" CornerRadius="2" Width="3" HorizontalAlignment="Left"
+                    Background="{Binding Akzent, ElementName=Wurzel}"/>
+            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                <TextBlock Text="{Binding Titel, ElementName=Wurzel}" Foreground="{DynamicResource Dw.TextGedimmt}" FontSize="13" FontWeight="Medium"/>
+                <TextBlock Text="{Binding Wert, ElementName=Wurzel}" Foreground="{DynamicResource Dw.Text}"
+                           FontSize="28" FontWeight="Medium" Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"/>
+                <TextBlock Text="{Binding Untertitel, ElementName=Wurzel}" Foreground="{DynamicResource Dw.TextGedimmt}" FontSize="12"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

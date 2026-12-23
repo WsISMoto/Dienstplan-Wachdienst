@@ -1,0 +1,191 @@
+<!--
+  Design – Stile. Alle Farben per DynamicResource, damit der Wechsel hell/dunkel zur Laufzeit wirkt.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <FontFamily x:Key="Dw.Schrift">Segoe UI</FontFamily>
+
+    <Style x:Key="Dw.Stil.Fenster" TargetType="Window">
+        <Setter Property="Background" Value="{DynamicResource Dw.Hintergrund}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.Text}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Dw.Schrift}"/>
+        <Setter Property="FontSize" Value="14"/>
+    </Style>
+
+    <!-- Kopfzeile oben im Hauptfenster -->
+    <Style x:Key="Dw.Stil.Kopfzeile" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Dw.Kopfzeile}"/>
+        <Setter Property="Padding" Value="16,10"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Dw.KopfzeileText}"/>
+    </Style>
+
+    <Style x:Key="Dw.Stil.Titel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <Style x:Key="Dw.Stil.Ueberschrift" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.Text}"/>
+        <Setter Property="Margin" Value="0,0,0,12"/>
+    </Style>
+
+    <Style x:Key="Dw.Stil.Hinweis" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Dw.TextGedimmt}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <!-- Blaue Seitenleiste -->
+    <Style x:Key="Dw.Stil.Seitenleiste" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Dw.Seitenleiste}"/>
+        <Setter Property="Width" Value="200"/>
+    </Style>
+
+    <!-- Navigationsknopf in der Seitenleiste (RadioButton: genau einer aktiv) -->
+    <Style x:Key="Dw.Stil.SeitenleisteKnopf" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource Dw.SeitenleisteText}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Padding" Value="20,12"/>
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Hintergrund" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <Border x:Name="Markierung" Width="3" HorizontalAlignment="Left" Margin="-20,-12,0,-12"
+                                    Background="{DynamicResource Dw.Markenrot}" Visibility="Collapsed"/>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Hintergrund" Property="Background" Value="{DynamicResource Dw.SeitenleisteHover}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Hintergrund" Property="Background" Value="{DynamicResource Dw.SeitenleisteAktiv}"/>
+                            <Setter TargetName="Markierung" Property="Visibility" Value="Visible"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Karte (Fläche mit Haarlinie statt Schatten), Grundlage der KPI-Karten -->
+    <Style x:Key="Dw.Stil.Karte" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Dw.Flaeche}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Dw.Haarlinie}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="20"/>
+        <Setter Property="Margin" Value="0,0,12,12"/>
+    </Style>
+
+    <!-- Hauptknopf (Akzentfarbe) -->
+    <Style x:Key="Dw.Stil.Knopf" TargetType="Button">
+        <Setter Property="Background" Value="{DynamicResource Dw.Akzent}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.AkzentText}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="16,8"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Rahmen" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Rahmen" Property="Opacity" Value="0.9"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Rahmen" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Schlichter Knopf (z. B. in der Kopfzeile) -->
+    <Style x:Key="Dw.Stil.KnopfFlach" TargetType="Button">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.KopfzeileText}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                        <Grid>
+                            <!-- Hover: Schriftfarbe mit 8 % Deckkraft (hell auf Blau, dunkel auf Weiß) -->
+                            <Border x:Name="Toenung" Background="{TemplateBinding Foreground}" CornerRadius="7" Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Toenung" Property="Opacity" Value="0.08"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Zweitaktion auf Seiten: Fläche mit 1-px-Rand, normale Textfarbe (KnopfFlach ist für die blaue Kopfzeile) -->
+    <Style x:Key="Dw.Stil.KnopfZweit" TargetType="Button">
+        <Setter Property="Background" Value="{DynamicResource Dw.Flaeche}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.Text}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Dw.Rand}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="14,7"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Rahmen" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Rahmen" Property="Background" Value="{DynamicResource Dw.FlaecheHover}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Rahmen" Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Dw.Stil.Eingabe" TargetType="Control">
+        <Setter Property="Background" Value="{DynamicResource Dw.Flaeche}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Dw.Text}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Dw.Rand}"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="Margin" Value="0,4,0,12"/>
+    </Style>
+    <Style TargetType="TextBox" BasedOn="{StaticResource Dw.Stil.Eingabe}"/>
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource Dw.Stil.Eingabe}"/>
+</ResourceDictionary>

@@ -1,0 +1,33 @@
+<!--
+  Design „ruhig“ – Farben DUNKEL. Gleiche Schlüssel wie Farben.Hell.xaml.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Color x:Key="Dw.Farbe.Akzent">#FF2E75B6</Color>
+
+    <SolidColorBrush x:Key="Dw.Hintergrund" Color="#FF0B0D14"/>
+    <SolidColorBrush x:Key="Dw.Flaeche" Color="#FF11141C"/>
+    <SolidColorBrush x:Key="Dw.FlaecheHover" Color="#FF1A1E28"/>
+    <SolidColorBrush x:Key="Dw.Rand" Color="#FF343B4A"/>
+    <SolidColorBrush x:Key="Dw.Haarlinie" Color="#14EEF0F5"/>
+    <SolidColorBrush x:Key="Dw.Text" Color="#FFEEF0F5"/>
+    <SolidColorBrush x:Key="Dw.Text2" Color="#FFA3A9B8"/>
+    <SolidColorBrush x:Key="Dw.TextGedimmt" Color="#FF8A92A6"/>
+
+    <SolidColorBrush x:Key="Dw.Akzent" Color="{StaticResource Dw.Farbe.Akzent}"/>
+    <SolidColorBrush x:Key="Dw.AkzentText" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Dw.Markenrot" Color="#FFC00000"/>
+
+    <SolidColorBrush x:Key="Dw.Kopfzeile" Color="#FF1F4E79"/>
+    <SolidColorBrush x:Key="Dw.KopfzeileText" Color="#FFFFFFFF"/>
+
+    <SolidColorBrush x:Key="Dw.Seitenleiste" Color="#FF1F4E79"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteHover" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteAktiv" Color="#24FFFFFF"/>
+    <SolidColorBrush x:Key="Dw.SeitenleisteText" Color="#FFFFFFFF"/>
+
+    <SolidColorBrush x:Key="Dw.Alarm" Color="#FFF06A6A"/>
+    <SolidColorBrush x:Key="Dw.Warnung" Color="#FFE59A4C"/>
+    <SolidColorBrush x:Key="Dw.Ok" Color="#FF5DBB63"/>
+    <SolidColorBrush x:Key="Dw.Info" Color="#FF5B9BD5"/>
+</ResourceDictionary>
