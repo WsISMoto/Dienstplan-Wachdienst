@@ -2,7 +2,7 @@
 
 # Dienstplan Wachdienst
 
-Dienstplanung für Wachdienste und Sicherheitsunternehmen unter Windows: Schichten planen, Lücken automatisch füllen, Ruhezeit und Arbeitszeit prüfen, Pläne als PDF per Mail verschicken. Auf Wunsch arbeiten mehrere PCs über eine [Nextcloud](https://nextcloud.com/) am selben Plan.
+Dienstplanung für Wachdienste und Sicherheitsunternehmen unter Windows: Schichten planen, Lücken automatisch füllen, Ruhezeit und Arbeitszeit prüfen, Pläne als PDF per Mail verschicken. Auf Wunsch arbeiten mehrere PCs über eine [Nextcloud](https://nextcloud.com/) am selben Plan, und eure Mitarbeiter nutzen dazu eine [Web-App](#web-app-für-mitarbeiter-optional).
 
 *Duty roster / shift planning software for security companies (Windows, C#/WPF). Works offline on one PC or shared through a Nextcloud. User interface and guide are in German.*
 
@@ -26,11 +26,11 @@ Alle Namen in den Bildern sind erfunden.
 - **Abwesenheiten:** Urlaub, Krankheit, Schule
 - **Verteilen:** Gesamtplan und Einzelpläne als PDF, Versand per Mail
 
-Es gibt **keine Handy-App**. Mitarbeiter bekommen ihren Plan als PDF per Mail.
+Mitarbeiter bekommen ihren Plan als PDF per Mail. Wer mehr möchte, z. B. Stempeln und Urlaubsanträge am Handy, richtet zusätzlich die [Web-App](#web-app-für-mitarbeiter-optional) ein.
 
 ## Brauche ich eine Cloud?
 
-Nein. Ohne weitere Einrichtung liegt der Plan nur auf eurem PC. Eine Cloud braucht ihr erst, wenn mehrere PCs denselben Plan nutzen sollen. Einen **eigenen Server** müsst ihr auch dann nicht betreiben.
+Nein. Ohne weitere Einrichtung liegt der Plan nur auf eurem PC. Eine Cloud braucht ihr erst, wenn mehrere PCs denselben Plan nutzen sollen. Einen **eigenen Server** braucht ihr nur für die [Web-App](#web-app-für-mitarbeiter-optional).
 
 | Speicherort | Geht das? |
 |---|---|
@@ -92,6 +92,26 @@ Unter **Dienstarten** sind Früh-, Tag-, Spät- und Nachtdienst schon als Beispi
 5. Auf den anderen PCs dasselbe eintragen. Liegt schon ein Plan in der Nextcloud, fragt das Programm nach: **Ja** lädt ihn.
 
 Es bearbeitet immer nur eine Person den Plan. Alle anderen sehen ihn schreibgeschützt. Wer nur schauen soll, bekommt zusätzlich das Häkchen **Nur ansehen**.
+
+## Web-App für Mitarbeiter (optional)
+
+[**Portal Wachdienst**](https://github.com/WsISMoto/Portal-Wachdienst) ist die passende Web-App für Handy und PC:
+
+- Mitarbeiter stempeln, beantragen Urlaub und sehen Dienstplan und Lohnabrechnung
+- Genehmigter Urlaub und übernommene offene Dienste landen automatisch im Plan
+- Unter **Soll / Ist** seht ihr geplante und gestempelte Stunden
+- Lohn-Export als CSV für Excel und Lohnprogramme
+
+Ihr braucht dafür einen Linux-Server mit Docker, eine eigene Domain und eine Nextcloud. Ihr seid dann auch für Stempelzeiten, Standorte und Lohnunterlagen verantwortlich.
+
+So verbindet ihr beides:
+
+1. Alle PCs auf Version 1.1.0 oder neuer aktualisieren und [über die Nextcloud planen](#6-mit-mehreren-pcs-planen-optional).
+2. Das Portal nach der [Installationsanleitung](https://github.com/WsISMoto/Portal-Wachdienst/blob/main/INSTALLATION.md) einrichten und die beiden Nextcloud-Ordner gegenseitig freigeben.
+3. Im Dienstplan unter **Einstellungen** das Häkchen **Mit dem Portal verbinden** setzen und **Speichern**.
+4. Beim **Versenden** ankreuzen, dass der Monat im Portal veröffentlicht wird.
+
+Ohne das Häkchen arbeitet das Programm wie bisher, ganz ohne Portal.
 
 ## Arbeitszeit
 

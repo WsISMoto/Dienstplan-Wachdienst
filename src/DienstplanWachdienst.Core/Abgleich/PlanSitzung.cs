@@ -18,8 +18,11 @@ public sealed class PlanSitzung
     public static readonly TimeSpan HochladenNeuVersuch = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan BetrachterAktualisieren = TimeSpan.FromMinutes(5);
 
+    public static readonly TimeSpan ErsterPortalAbruf = TimeSpan.FromSeconds(3);
+
     private readonly Ablage _ablage;
     private readonly Func<LokaleDaten, PlanAbgleich> _abgleichFabrik;
+    private bool _portalLaeuft;
 
     public PlanSitzung(Ablage ablage, GeladeneDaten geladen, Func<LokaleDaten, PlanAbgleich>? abgleichFabrik = null)
     {
@@ -39,7 +42,7 @@ public sealed class PlanSitzung
         Core.Plan.Regeln.Ruhezeit(Lokal.Ruhezeit));
 
     /// <summary>Arbeitszeitprüfung für den aktuellen Plan – nach jeder Planänderung neu holen.</summary>
-    public Core.Plan.Arbeitszeit Arbeitszeit => new(Logik, Lokal.ArbeitszeitTarif);
+    public Core.Plan.Arbeitszeit Arbeitszeit => new(Logik, Lokal.ArbeitszeitTarif, ArbeitszeitZustimmungen);
 
     public bool NurLesen { get; private set; }
     public string NurLesenGrund { get; private set; } = "";
@@ -60,7 +63,7 @@ public sealed class PlanSitzung
 
     /// <summary>Status, Nur-Lesen oder Sperre haben sich geändert.</summary>
     public event Action? ZustandGeaendert;
-    /// <summary>Der Plan wurde ersetzt – Anzeige neu aufbauen.</summary>
+    /// <summary>Der Plan wurde ersetzt oder über das Portal geändert – Anzeige neu aufbauen.</summary>
     public event Action? PlanGeaendert;
 
     public void Status(string text)
@@ -84,6 +87,12 @@ public sealed class PlanSitzung
     }
 
     private PlanAbgleich Abgleich() => _abgleichFabrik(Lokal);
+
+    /// <summary>Zugriff auf Portal-Dateien (Soll/Ist, Eingangsordner) – braucht den Nextcloud-Zugang, nicht die Sperre.</summary>
+    public PlanAbgleich Portal() => Abgleich();
+
+    /// <summary>Portal-Verbindung eingeschaltet und möglich (läuft über den gemeinsamen Plan auf der Nextcloud).</summary>
+    public bool PortalAn => Lokal.PortalAn && Lokal.AbgleichAn;
 
     // ----------------------------------------------------------------- Verbinden
     /// <summary>
@@ -118,6 +127,8 @@ public sealed class PlanSitzung
             SperreGehalten = true;
             BearbeitenErlauben();
             Status("Nextcloud: verbunden – du bearbeitest den Plan ✓");
+            MailGeaendert = await MailAdressenAbgleichenAsync();
+            await OffeneDiensteAblegenAsync();
         }
         else
         {
@@ -129,7 +140,95 @@ public sealed class PlanSitzung
                 fehlerMelden?.Invoke($"Verbindung fehlgeschlagen: {e.Fehler}\n\nDer Plan wird schreibgeschützt angezeigt " +
                                      "(letzter bekannter Stand).");
         }
+        if (e.Fehler is null) await AntraegeLadenAsync();
         return true;
+    }
+
+    /// <summary>Beantragter, noch nicht entschiedener Urlaub aus dem Portal (nur Anzeige im Plan, ändert nichts).</summary>
+    public IReadOnlyList<OffenerAntrag> OffeneAntraege { get; private set; } = [];
+
+    /// <summary>Offene Dienste der nächsten 4 Wochen ins Portal legen (nur der bearbeitende PC); Fehler bleiben still.</summary>
+    private async Task OffeneDiensteAblegenAsync()
+    {
+        try
+        {
+            var ab = Abgleich();
+            var z = await ab.PortalZeigerAsync();
+            if (z is null) return;
+            var az = Arbeitszeit;
+            var ids = Plan.Mitarbeiter.Select(m => m.Id).ToList();
+            _offeneDienste = await ab.OffeneDiensteAblegenAsync(z, Logik.OffeneDienste(DateOnly.FromDateTime(DateTime.Today), 28),
+                d => ids.Where(id => az.Pruefen(id, d.Datum, d.Code) is not null), _offeneDienste);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or AbgleichFehler)
+        {
+            // beim nächsten Speichern wieder
+        }
+    }
+
+    /// <summary>Antworten der Mitarbeiter auf Änderungswünsche an genehmigtem Urlaub (aus dem Portal).</summary>
+    public IReadOnlyList<UrlaubZustimmung> Zustimmungen { get; private set; } = [];
+
+    /// <summary>Antworten der Mitarbeiter auf Dienste über dem Arbeitszeit-Schnitt (aus dem Portal).</summary>
+    public IReadOnlyList<ArbeitszeitZustimmung> ArbeitszeitZustimmungen { get; private set; } = [];
+
+    private readonly HashSet<(string, DateOnly, string)> _arbeitszeitAngefragt = [];
+
+    /// <summary>„offen“, „ja“, „nein“ oder "" = für diesen Dienst noch nicht angefragt.</summary>
+    public string ArbeitszeitAntwort(string eid, DateOnly datum, string code) =>
+        ArbeitszeitZustimmungen.LastOrDefault(z => z.DienstplanId == eid && z.Datum == datum && z.Code == code)?.Antwort
+        ?? (_arbeitszeitAngefragt.Contains((eid, datum, code)) ? "offen" : "");
+
+    public async Task ArbeitszeitAnfragenAsync(string eid, DateOnly datum, string code, string text)
+    {
+        var ab = Abgleich();
+        var z = await ab.PortalZeigerAsync() ?? throw new AbgleichFehler("Kein Portal verbunden (in den Einstellungen ausgeschaltet oder portal.json fehlt im Plan-Ordner).");
+        await ab.ArbeitszeitAnfragenAsync(z, eid, datum, code, text);
+        _arbeitszeitAngefragt.Add((eid, datum, code));
+    }
+
+    private DateTime _antraegeStand;
+    private string _offeneDienste = "";
+
+    private readonly HashSet<(string, DateOnly, DateOnly)> _angefragt = [];
+
+    /// <summary>Hat die Planung diese Änderung schon angefragt (in dieser Sitzung oder laut Portal ohne Antwort)?</summary>
+    public bool UrlaubAngefragt(string eid, DateOnly von, DateOnly bis) =>
+        _angefragt.Contains((eid, von, bis)) || Zustimmungen.Any(z => z.DienstplanId == eid && z.Antwort == "offen" && z.Von <= von && bis <= z.Bis);
+
+    /// <summary>Hat der Mitarbeiter eine Änderung abgelehnt, die diesen Tag betrifft?</summary>
+    public bool UrlaubAbgelehnt(string eid, DateOnly tag) =>
+        Zustimmungen.Any(z => z.DienstplanId == eid && z.Antwort == "nein" && z.Von <= tag && tag <= z.Bis);
+
+    public async Task UrlaubAenderungAnfragenAsync(string eid, DateOnly von, DateOnly bis, string grund)
+    {
+        var ab = Abgleich();
+        var z = await ab.PortalZeigerAsync() ?? throw new AbgleichFehler("Kein Portal verbunden (in den Einstellungen ausgeschaltet oder portal.json fehlt im Plan-Ordner).");
+        await ab.UrlaubAenderungAnfragenAsync(z, eid, von, bis, grund);
+        _angefragt.Add((eid, von, bis));
+    }
+
+    /// <summary>Offene Urlaubsanträge laden; zeichnet den Plan neu, wenn sich etwas geändert hat. Fehler bleiben still.</summary>
+    private async Task AntraegeLadenAsync()
+    {
+        _antraegeStand = DateTime.UtcNow;
+        try
+        {
+            var ab = Abgleich();
+            var z = await ab.PortalZeigerAsync();
+            var neu = z is null ? [] : await ab.AntraegeAsync(z);
+            var zust = z is null ? [] : await ab.ZustimmungenAsync(z);
+            var zeit = z is null ? [] : await ab.ArbeitszeitZustimmungenAsync(z);
+            if (neu.SequenceEqual(OffeneAntraege) && zust.SequenceEqual(Zustimmungen) && zeit.SequenceEqual(ArbeitszeitZustimmungen)) return;
+            OffeneAntraege = neu;
+            Zustimmungen = zust;
+            ArbeitszeitZustimmungen = zeit;
+            PlanGeaendert?.Invoke();   // nur Neuzeichnen (HauptFenster), der Plan selbst bleibt unverändert
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or AbgleichFehler)
+        {
+            // Anzeige bleibt beim letzten Stand
+        }
     }
 
     /// <summary>
@@ -164,6 +263,45 @@ public sealed class PlanSitzung
         }
     }
 
+    /// <summary>Beim Verbinden wurden E-Mail-Adressen aus dem Portal übernommen – die Oberfläche soll den Plan speichern.</summary>
+    public bool MailGeaendert { get; set; }
+
+    /// <summary>
+    /// E-Mail-Adressen mit dem Portal abgleichen: Das Portal gilt (der Mitarbeiter ändert seine Adresse dort selbst).
+    /// Zuordnung über die Dienstplan-ID aus dem Soll/Ist des laufenden Monats; leere Portal-Adressen ändern nichts.
+    /// true = mindestens eine Adresse geändert. Fehler bleiben still.
+    /// </summary>
+    private async Task<bool> MailAdressenAbgleichenAsync()
+    {
+        try
+        {
+            var ab = Abgleich();
+            var z = await ab.PortalZeigerAsync();
+            if (z is null) return false;
+            var jetzt = DateTime.Now;
+            var si = await ab.SollIstAsync(z, Plandaten.MonatsSchluessel(jetzt.Year, jetzt.Month));
+            return si is not null && MailAdressenUebernehmen(Plan, si);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or AbgleichFehler)
+        {
+            return false;
+        }
+    }
+
+    public static bool MailAdressenUebernehmen(Plandaten plan, SollIstMonat si)
+    {
+        var geaendert = false;
+        foreach (var z in si.Mitarbeiter)
+        {
+            if (z.Email.Length == 0 || z.DienstplanId.Length == 0) continue;
+            var m = plan.MitarbeiterMitId(z.DienstplanId);
+            if (m is null || string.Equals(m.Email.Trim(), z.Email, StringComparison.OrdinalIgnoreCase)) continue;
+            m.Email = z.Email;
+            geaendert = true;
+        }
+        return geaendert;
+    }
+
     /// <summary>Einstellungen kamen von der Nextcloud – eine offene Einstellungsseite neu füllen.</summary>
     public event Action? EinstellungenGeaendert;
 
@@ -180,7 +318,11 @@ public sealed class PlanSitzung
     {
         if (!Lokal.AbgleichAn) return "„Plan auf Nextcloud speichern“ ist nicht eingeschaltet.";
         if (SperreGehalten && !NurLesen)
-            return "Du bearbeitest den Plan gerade selbst – er ist aktuell.";
+        {
+            await AntraegeLadenAsync();
+            return "Du bearbeitest den Plan gerade selbst – er ist aktuell." +
+                   (PortalAn ? " Anträge und Antworten aus dem Portal sind neu geladen." : "");
+        }
         await VerbindenAsync(fragen, fehlerMelden);
         return null;
     }
@@ -253,6 +395,7 @@ public sealed class PlanSitzung
         try
         {
             await Abgleich().PlanHochladenAsync(Plan);
+            await OffeneDiensteAblegenAsync();
             Ungespeichert = false;
             Status($"Nextcloud: gespeichert ✓ {DateTime.Now:HH:mm:ss}");
             return true;
@@ -287,6 +430,72 @@ public sealed class PlanSitzung
         return true;
     }
 
+    // ----------------------------------------------------------------- Änderungen aus dem Portal
+    /// <summary>
+    /// Wartende Portal-Änderungen holen und übernehmen. Fehler bleiben still –
+    /// der nächste Abruf versucht es erneut.
+    /// </summary>
+    public async Task PortalAbrufAsync()
+    {
+        if (!AbgleichAktiv || !PortalAn || _portalLaeuft) return;
+        _portalLaeuft = true;
+        try
+        {
+            var ab = Abgleich();
+            List<PortalAenderung> liste;
+            try
+            {
+                liste = await ab.PortalAenderungenHolenAsync();
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return;
+            }
+            // Antworten auf Urlaubsänderungen kommen auch beim bearbeitenden PC an: alle 5 Minuten und vor jeder Portal-Änderung
+            if (liste.Count > 0 || DateTime.UtcNow - _antraegeStand > BetrachterAktualisieren)
+            {
+                await AntraegeLadenAsync();
+                await OffeneDiensteAblegenAsync();
+            }
+            if (liste.Count == 0 || !AbgleichAktiv) return;
+
+            var erledigt = new List<PortalErgebnis>();
+            var texte = new List<string>();
+            var geaendert = false;
+            foreach (var a in liste)
+            {
+                var monat = a.Inhalt.Text("monat");
+                var vorher = Plan.Plaene[monat]?.ToJsonString();
+                var (ok, text) = PlanAbgleich.PortalAenderungAnwenden(Plan, a.Inhalt, Zustimmungen, Arbeitszeit);
+                geaendert |= !JsonNode.DeepEquals(vorher is null ? null : JsonNode.Parse(vorher), Plan.Plaene[monat]);
+                erledigt.Add(new PortalErgebnis(a.Datei, PlanAbgleich.ErgebnisId(a), ok, text));
+                texte.Add((ok ? "✓ " : "✗ ") + text);
+            }
+            if (geaendert)
+            {
+                RueckgaengigVergessen();
+                _ablage.Speichern(Plan, Lokal);
+                Ungespeichert = true;
+                // Plan nicht gespeichert – Änderungsdateien bleiben liegen, nächster Versuch beim nächsten Abruf
+                if (!await HochladenAsync()) return;
+                PlanGeaendert?.Invoke();
+            }
+            try
+            {
+                await ab.PortalErgebnisseAblegenAsync(erledigt);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // Ergebnisdatei fehlt dann; die Änderung wird beim nächsten Abruf erneut (unverändert) bestätigt
+            }
+            Status("Aus dem Portal: " + string.Join(" · ", texte));
+        }
+        finally
+        {
+            _portalLaeuft = false;
+        }
+    }
+
     // ----------------------------------------------------------------- Einstellungen
     /// <summary>
     /// Nach dem Speichern der Einstellungen: Abgleich ein-/ausschalten bzw. Betrachter-Modus wechseln.
@@ -295,6 +504,7 @@ public sealed class PlanSitzung
         Action<string>? fehlerMelden = null, bool gemeinsameGeaendert = false)
     {
         await EinstellungenWeitergebenAsync(gemeinsameGeaendert);
+        if (gemeinsameGeaendert) await AntraegeLadenAsync();   // Portal ein- oder ausgeschaltet
         if (Lokal.AbgleichAn && !warAn)
             return await VerbindenAsync(fragen, fehlerMelden, ersterAbgleich: !Lokal.NurAnsehen);
         if (Lokal.AbgleichAn && warBetrachter != Lokal.NurAnsehen)

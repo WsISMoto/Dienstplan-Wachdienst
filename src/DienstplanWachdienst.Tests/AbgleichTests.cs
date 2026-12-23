@@ -25,9 +25,9 @@ public class AbgleichTests
         var lokal = new LokaleDaten
         {
             NcUrl = "https://cloud.test", NcBenutzer = "test", NcPasswort = "pw", Ordner = ordner, Bearbeiter = "Büro",
-            AbgleichAn = true, NurAnsehen = nurAnsehen,
+            AbgleichAn = true, NurAnsehen = nurAnsehen, PortalAn = true,
         };
-        return (nc, new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, nc), lokal), lokal);
+        return (nc, new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, nc), lokal) { PortalWarten = TimeSpan.Zero }, lokal);
     }
 
     private static string Sperre(string editor, string host, DateTime beat) =>
@@ -154,5 +154,44 @@ public class AbgleichTests
     {
         Assert.Equal(30, PlanAbgleich.MinutenSeit("2026-12-01T10:00:00Z", new DateTime(2026, 12, 1, 10, 30, 0, DateTimeKind.Utc)), 3);
         Assert.Equal(1_000_000, PlanAbgleich.MinutenSeit("kaputt"));
+    }
+
+    [Fact]
+    public async Task Portal_Sperre_wird_kurz_abgewartet()
+    {
+        var (nc, ab, _) = Aufbau();
+        nc.Setzen($"{O}/sperre.json", Sperre("Portal", PlanAbgleich.PortalHost, DateTime.UtcNow));
+        var gets = 0;
+        nc.VorAnfrage = (m, p) =>
+        {
+            if (m == "GET" && p.EndsWith("sperre.json") && ++gets == 3) nc.Dateien.Remove($"{O}/sperre.json");
+        };
+        var f = new Fragen();
+        var e = await ab.StartenAsync(Plandaten.Neu(), false, f);
+        Assert.Equal(AbgleichZustand.Bearbeiten, e.Zustand);
+        Assert.Empty(f.Gefragt);
+    }
+
+    [Fact]
+    public async Task Portal_Aenderungen_holen_anwenden_und_Ergebnis_ablegen()
+    {
+        var (nc, ab, _) = Aufbau();
+        nc.Ordner.UnionWith([$"{O}/aenderungen"]);
+        nc.Setzen($"{O}/aenderungen/b.json", """{"id":"b","zeit":"2026-12-01T10:00:00Z","monat":"2026-12","emp":"e1","tag":"2","alt":"","neu":"T1"}""");
+        nc.Setzen($"{O}/aenderungen/a.json", """{"id":"a","zeit":"2026-12-01T09:00:00Z","monat":"2026-12","emp":"e1","tag":"1","alt":"","neu":"T1"}""");
+        var liste = await ab.PortalAenderungenHolenAsync();
+        Assert.Equal(["a.json", "b.json"], liste.Select(a => a.Datei));
+
+        var plan = Plandaten.Neu();
+        plan.Wurzel.Liste("employees").Add(new JsonObject { ["id"] = "e1", ["name"] = "E" });
+        var erg = liste.Select(a =>
+        {
+            var (ok, text) = PlanAbgleich.PortalAenderungAnwenden(plan, a.Inhalt);
+            return new PortalErgebnis(a.Datei, PlanAbgleich.ErgebnisId(a), ok, text);
+        }).ToList();
+        await ab.PortalErgebnisseAblegenAsync(erg);
+        Assert.Equal("T1", plan.Eintrag("2026-12", "e1", 2));
+        Assert.False(nc.Dateien.ContainsKey($"{O}/aenderungen/a.json"));
+        Assert.True((bool)JsonNode.Parse(nc.Text($"{O}/aenderungen/ergebnis/a.json"))!["ok"]!);
     }
 }

@@ -26,7 +26,7 @@ public sealed record Arbeitszeitsperre(DateOnly Datum, string Code, Arbeitszeitp
 /// der Schnitt über 12 Kalendermonate, wie ihn Tarifverträge nach § 7 ArbZG zulassen können.
 /// Merkt sich Monatssummen – nach Planänderungen außerhalb von <see cref="Durchsetzen"/> neu anlegen.
 /// </summary>
-public sealed class Arbeitszeit(Planlogik L, bool tarif)
+public sealed class Arbeitszeit(Planlogik L, bool tarif, IReadOnlyList<Abgleich.ArbeitszeitZustimmung>? zustimmungen = null)
 {
     public const double MaxTag = 10;
     public const double Schnitt = 8;
@@ -147,9 +147,14 @@ public sealed class Arbeitszeit(Planlogik L, bool tarif)
         return null;
     }
 
-    /// <summary>Hält der Eintrag die Grenzen ein? null = ja, oder die Überschreitung ist schon vermerkt. Es stört nur, was die Stunden des Tages erhöht.</summary>
+    /// <summary>Hat der Mitarbeiter diesem Dienst im Portal zugestimmt? Zählt nur für den Schnitt, nie über 10 Stunden am Tag.</summary>
+    public bool Zugestimmt(string eid, DateOnly tag, string eintrag) =>
+        zustimmungen?.Any(z => z.DienstplanId == eid && z.Datum == tag && z.Code == eintrag && z.Antwort == "ja") == true;
+
+    /// <summary>Hält der Eintrag die Grenzen ein? null = ja, oder die Überschreitung ist schon vermerkt bzw. der Mitarbeiter hat zugestimmt. Es stört nur, was die Stunden des Tages erhöht.</summary>
     public Arbeitszeitproblem? Pruefen(string eid, DateOnly tag, string eintrag) =>
-        Pruefen(eid, tag, Wert(eid, tag, eintrag)) is { } p && Plan.Vermerk(eid, tag, eintrag) is null ? p : null;
+        Pruefen(eid, tag, Wert(eid, tag, eintrag)) is { } p && Plan.Vermerk(eid, tag, eintrag) is null
+            && (p.Tag || !Zugestimmt(eid, tag, eintrag)) ? p : null;
 
     /// <summary>
     /// Nach dem Ändern eines Monats aufrufen: nimmt Einträge zurück, die Stunden erhöhen und die Grenzen verletzen.

@@ -264,16 +264,23 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
             Setzen(name, r, 0);
             var tage = plan[eid] as JsonObject;
             var erlaubt = L.ErlaubteCodes(emp);
+            var antraege = S.OffeneAntraege.Where(a => a.DienstplanId == eid).ToList();
             for (var d = 1; d <= nd; d++)
             {
                 var code = tage?.Text(d.ToString()) ?? "";
                 var schlecht = code.Length > 0 && ((erlaubt is not null && !Planlogik.Teile(code).All(erlaubt.Contains)) || ruhe.Contains((eid, d)) || zuLang.Contains((eid, d)));
                 var weg = Planlogik.Ausgeschieden(emp, new DateOnly(y, m, d));
-                var zelle = Zelle(eid, d, code, schlecht || (weg && code.Length > 0), dienste, L, weg);
+                var zelle = Zelle(eid, d, code, schlecht || (weg && code.Length > 0), dienste, L, weg,
+                    antraege.Any(a => a.Von <= new DateOnly(y, m, d) && new DateOnly(y, m, d) <= a.Bis));
                 if (code.Length > 0 && S.Plan.Vermerk(eid, new DateOnly(y, m, d), code) is { } vermerk)
                 {
                     ((TextBlock)zelle.Child).TextDecorations = TextDecorations.Underline;
                     zelle.ToolTip = (zelle.ToolTip is string tipp ? tipp + Environment.NewLine : "") + $"Über der Arbeitszeitgrenze eingetragen von {vermerk.Von} am {vermerk.Zeit}";
+                }
+                else if (code.Length > 0 && az.Zugestimmt(eid, new DateOnly(y, m, d), code))
+                {
+                    ((TextBlock)zelle.Child).TextDecorations = TextDecorations.Underline;
+                    zelle.ToolTip = (zelle.ToolTip is string tipp ? tipp + Environment.NewLine : "") + "Über dem Arbeitszeit-Schnitt, der Mitarbeiter hat zugestimmt (Portal)";
                 }
                 Setzen(zelle, r, d);
                 _zellen[(eid, d)] = zelle;
@@ -439,6 +446,7 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
             _legende.Children.Add(Marke(text, bg, schrift));
         _legende.Children.Add(Marke("rote Schrift = nicht erlaubt / Ruhezeit / über 10 Std.", G.Leer, G.Schlecht));
         _legende.Children.Add(Marke("unterstrichen = Überschreitung der Arbeitszeit vermerkt", G.Leer, G.Text));
+        if (S.PortalAn) _legende.Children.Add(Marke("U? = Urlaub beantragt, nicht genehmigt", UrlaubStreifen, Rasterfarben.UrlaubText));
         var h = Ui.Text("Ohne Dienst-Auswahl: Klicken/Ziehen öffnet das Menü · Strg-Klick = mehrere · Tag/Name = ganze Spalte/Zeile · Entf = leeren",
             12, gedimmt: true);
         h.Margin = new Thickness(6, 2, 0, 0);
@@ -446,6 +454,16 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
     }
 
     private static bool IstDunkel() => DienstplanWachdienst.Common.Wpf.Design.Aktuell == DienstplanWachdienst.Common.Wpf.Farbschema.Dunkel;
+
+    private static readonly Brush UrlaubStreifen = new VisualBrush(new Border
+    {
+        Width = 8, Height = 8, Background = Rasterfarben.B("#FFFFFF"),
+        Child = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M0,8 L8,0 M-2,2 L2,-2 M6,10 L10,6"), Stroke = Rasterfarben.B("#7FB2E5"), StrokeThickness = 2.4,
+        },
+    })
+    { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 8, 8), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None };
 
     private static Border Marke(string text, Brush bg, Brush fg) => new()
     {
@@ -494,7 +512,7 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
     private Border Wert(string text, Brush bg, bool rechts = false) => Feld(text, bg, G.Text, rechts: rechts);
 
     private Border Zelle(string eid, int d, string code, bool schlecht, Dictionary<string, JsonObject> dienste, Planlogik L,
-        bool ausgeschieden = false)
+        bool ausgeschieden = false, bool urlaubBeantragt = false)
     {
         var datum = new DateOnly(Jahr, Monat, d);
         var teile = Planlogik.Teile(code);
@@ -513,6 +531,17 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
         if (teile.Length > 1)   // mehrere Dienste: Zeiten im Tooltip
             b.ToolTip = string.Join(Environment.NewLine, teile.Select(c => dienste.TryGetValue(c, out var x)
                 ? $"{c} – {x.Text("name")}" + (x.Wahr("start") ? $" ({x.Text("start")}–{x.Text("end")})" : "") : c));
+        if (urlaubBeantragt)
+        {
+            // Urlaub beantragt, noch nicht genehmigt: blau gestreift, „U?“ vor einem eingetragenen Dienst; Eintragen bleibt möglich
+            b.Background = UrlaubStreifen;
+            if (code.Length == 0) ((TextBlock)b.Child).Text = "U?";
+            else ((TextBlock)b.Child).Text = "U? " + code;
+            ((TextBlock)b.Child).Foreground = Rasterfarben.UrlaubText;
+            ((TextBlock)b.Child).FontWeight = FontWeights.SemiBold;
+            if (code.Length > 0) ((TextBlock)b.Child).FontSize = 9;
+            b.ToolTip = (b.ToolTip is string t ? t + Environment.NewLine : "") + "Urlaub beantragt, noch nicht genehmigt (Portal)";
+        }
         b.MouseLeftButtonDown += (_, e) => ZelleDruecken(eid, d, e);
         b.MouseEnter += (_, _) => ZelleZiehen(eid, d);
         b.MouseRightButtonUp += (_, e) => ZelleKontext(eid, d, e);
@@ -736,7 +765,7 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
         var urlaub = zellen.Where(c => IstUrlaub(c.Eid, c.Tag) && S.Plan.Eintrag(Schluessel, c.Eid, c.Tag) != code).ToHashSet();
         var urlaubAendern = urlaub.Count > 0 && Ui.Frage(this, "Genehmigter Urlaub",
             "An diesen Tagen ist Urlaub eingetragen:\n\n" + string.Join("\n", urlaub.GroupBy(c => c.Eid).Select(g =>
-                $"{Mitarbeiter(g.Key).Text("name")}: " + string.Join(", ", g.Select(c => Ui.TagMonat(new DateOnly(y, m, c.Tag)))))) +
+                $"{Mitarbeiter(g.Key).Text("name")}: " + string.Join(", ", g.Select(c => Ui.TagMonat(new DateOnly(y, m, c.Tag)))) + UrlaubAntwort(g.Key, g.Select(c => c.Tag)))) +
             "\n\nGenehmigter Urlaub lässt sich in der Regel nur im Einvernehmen mit dem Mitarbeiter ändern.\n\nTrotzdem ändern? (Nein = der Urlaub bleibt stehen)", warnung: true);
         var alt = new Dictionary<(string Eid, int Tag), string>();
         var vorher = new Dictionary<string, double>();
@@ -813,10 +842,31 @@ public sealed class DienstplanSeite : UserControl, IPlanAnzeige
         if (uebersprungen.Count > 0)
             Ui.Info(this, "Nicht erlaubt", $"{code} wurde bei {uebersprungen.Values.Sum()} Zellen nicht eingetragen, " +
                                            "weil es bei „Erlaubte Dienstarten“ des Mitarbeiters fehlt: " + string.Join(", ", uebersprungen.Keys));
+        if (S.PortalAn && !urlaubAendern && urlaub.Count > 0) UrlaubAnfragen(urlaub, y, m);
+    }
+
+    /// <summary>Mit Portal-Verbindung: Mitarbeiter fragen, ob sie der Änderung ihres genehmigten Urlaubs zustimmen.</summary>
+    private async void UrlaubAnfragen(IEnumerable<(string Eid, int Tag)> urlaub, int y, int m)
+    {
+        var neu = urlaub.GroupBy(c => c.Eid).Select(g => (Eid: g.Key, Von: new DateOnly(y, m, g.Min(c => c.Tag)), Bis: new DateOnly(y, m, g.Max(c => c.Tag))))
+            .Where(a => UrlaubAntwort(a.Eid, [a.Von.Day, a.Bis.Day]).Length == 0).ToList();
+        if (neu.Count == 0 || !Ui.Frage(this, "Genehmigter Urlaub", "Die Zustimmung über das Portal anfragen?\n\n" +
+                string.Join("\n", neu.Select(a => $"{Mitarbeiter(a.Eid).Text("name")}: {a.Von:dd.MM.} – {a.Bis:dd.MM.}")))) return;
+        await Ui.PortalAnfrageAsync(this, "Nach einem Ja lassen sich die Tage ohne Rückfrage ändern.", async () =>
+        {
+            foreach (var (eid, von, bis) in neu) await S.UrlaubAenderungAnfragenAsync(eid, von, bis, "");
+        });
+    }
+
+    private string UrlaubAntwort(string eid, IEnumerable<int> tage)
+    {
+        var d = tage.Select(t => new DateOnly(Jahr, Monat, t)).ToList();
+        return d.Any(t => S.UrlaubAbgelehnt(eid, t)) ? " (Mitarbeiter hat die Änderung abgelehnt)"
+            : S.UrlaubAngefragt(eid, d.Min(), d.Max()) ? " (Zustimmung angefragt)" : "";
     }
 
     private bool IstUrlaub(string eid, int tag) =>
-        Planlogik.UrlaubGesperrt(S.Plan, eid, new DateOnly(Jahr, Monat, tag), S.Plan.Eintrag(Schluessel, eid, tag));
+        Planlogik.UrlaubGesperrt(S.Plan, eid, new DateOnly(Jahr, Monat, tag), S.Plan.Eintrag(Schluessel, eid, tag), S.Zustimmungen);
 
     private void Rueckgaengig()
     {

@@ -13,13 +13,13 @@ using DienstplanWachdienst.Core.Plan;
 
 namespace DienstplanWachdienst.App.Fenster;
 
-/// <summary>Plan versenden: PDFs per Mail an Mitarbeiter, Gesamtplan an die Leitung.</summary>
+/// <summary>Plan versenden: PDFs per Mail an Mitarbeiter, Gesamtplan an die Leitung, Freigabe im Portal.</summary>
 public sealed class VersandDialog : DialogFenster
 {
     private static PlanSitzung S => App.Sitzung;
     private readonly int _y, _m;
     private readonly Dictionary<string, CheckBox> _haken = [];
-    private readonly CheckBox _chef;
+    private readonly CheckBox _chef, _portal;
     private readonly TextBox _protokoll = new()
     {
         IsReadOnly = true, Height = 160, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -62,6 +62,13 @@ public sealed class VersandDialog : DialogFenster
         _chef = Ui.Haken("Zusätzlich Gesamtplan per E-Mail an die Leitung senden (Adresse: Einstellungen)", S.Lokal.ChefMail.Length > 0);
         _chef.Margin = new Thickness(0, 8, 0, 8);
         oben.Children.Add(_chef);
+        var frei = S.Plan.Wurzel[Plandaten.VeroeffentlichtSchluessel]?[Plandaten.MonatsSchluessel(y, m)] is not null;
+        _portal = Ui.Haken("Monat im Portal veröffentlichen – alle Mitarbeiter sehen ihn dort und bekommen vom Portal eine kurze Mail"
+                           + (frei ? " (ist schon veröffentlicht, erneut bei Änderungen)" : ""), S.PortalAn && !frei);
+        _portal.Content = new TextBlock { Text = (string)_portal.Content, TextWrapping = TextWrapping.Wrap };
+        _portal.Margin = new Thickness(0, 0, 0, 8);
+        _portal.Visibility = S.PortalAn ? Visibility.Visible : Visibility.Collapsed;
+        oben.Children.Add(_portal);
         oben.Children.Add(Ui.Text("Protokoll", 12, gedimmt: true));
         DockPanel.SetDock(oben, Dock.Top);
         Koerper.Children.Add(oben);
@@ -83,8 +90,11 @@ public sealed class VersandDialog : DialogFenster
         var l = S.Lokal;
         var leute = S.Plan.Wurzel.Liste("employees").Objekte().Where(e => _haken[e.Text("id")].IsChecked == true).ToList();
         var chef = _chef.IsChecked == true;
-        if (leute.Count == 0 && !chef) return;
-        if (!Ui.Frage(this, "Versand", $"Plan an {leute.Count} Mitarbeiter" + (chef ? " und die Leitung" : "") + " senden?"))
+        var portal = S.PortalAn && _portal.IsChecked == true;
+        if (leute.Count == 0 && !chef && !portal) return;
+        if (portal && Ui.Gesperrt(this)) return;
+        var frage = leute.Count > 0 || chef ? $"Plan an {leute.Count} Mitarbeiter" + (chef ? " und die Leitung" : "") + " senden?" : "";
+        if (!Ui.Frage(this, "Versand", (frage + (portal ? "\n\nDer Monat wird im Portal für alle Mitarbeiter veröffentlicht." : "")).Trim()))
             return;
         _senden.IsEnabled = false;
         Cursor = Cursors.Wait;
@@ -128,9 +138,15 @@ public sealed class VersandDialog : DialogFenster
                     Sag($"{e.Text("name")}: Mail FEHLER – {ex.Message}");
                 }
             }
+            if (portal)
+            {
+                S.Plan.Veroeffentlichen(Plandaten.MonatsSchluessel(_y, _m), l.Bearbeiter);
+                ((HauptFenster)Application.Current.MainWindow).PlanGespeichert();
+                Sag("Portal: Monat veröffentlicht – PDFs und Benachrichtigung erledigt das Portal in den nächsten Minuten.");
+            }
             Sag("Fertig.");
             App.Protokoll.Schreiben("INFO", "Versand", $"Plan {Plandaten.MonatsSchluessel(_y, _m)} versendet: {leute.Count} Mitarbeiter, " +
-                                                      $"Leitung {(chef ? "ja" : "nein")}");
+                                                      $"Leitung {(chef ? "ja" : "nein")}, Portal {(portal ? "ja" : "nein")}");
         }
         catch (Exception ex)
         {

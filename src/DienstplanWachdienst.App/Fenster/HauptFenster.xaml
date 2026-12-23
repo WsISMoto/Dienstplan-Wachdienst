@@ -42,6 +42,8 @@
                 <RadioButton x:Name="NavMitarbeiter" Content="Mitarbeiter" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
                 <RadioButton x:Name="NavSchichten" Content="Dienstarten" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
                 <RadioButton x:Name="NavAbwesenheiten" Content="Abwesenheiten" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
+                <RadioButton x:Name="NavZeiten" Content="Soll / Ist" Visibility="Collapsed" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
+                <RadioButton x:Name="NavDokumente" Content="Dokumente" Visibility="Collapsed" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
                 <RadioButton x:Name="NavEinstellungen" Content="Einstellungen" GroupName="Navigation" Style="{StaticResource Dw.Stil.SeitenleisteKnopf}" Checked="Navigation_Checked"/>
             </StackPanel>
         </Border>

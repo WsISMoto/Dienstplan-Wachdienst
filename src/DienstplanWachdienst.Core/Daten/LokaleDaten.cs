@@ -35,7 +35,7 @@ public sealed class LokaleDaten
                      ("smtp_host", ""), ("smtp_port", "465"), ("smtp_security", "SSL"), ("smtp_user", ""),
                      ("smtp_pass", ""), ("mail_from", ""), ("mail_subject", "Dienstplan {monat}"),
                      ("mail_body", StandardMailText), ("nc_url", ""), ("nc_user", ""), ("nc_pass", ""), ("firma", ""),
-                     ("holiday_state", "Nur bundesweite Feiertage"), ("holiday_extra", ""), ("rest_hours", "11"), ("work_period", "gesetz"),
+                     ("holiday_state", "Nur bundesweite Feiertage"), ("holiday_extra", ""), ("rest_hours", "11"), ("work_period", "gesetz"), ("portal", ""),
                      ("chief_mail", ""),
                  })
             s.Vorgabe(k, v);
@@ -96,6 +96,9 @@ public sealed class LokaleDaten
     /// <summary>Arbeitszeit-Schnitt über 12 Monate laut Tarifvertrag statt der Zeiträume des ArbZG.</summary>
     public bool ArbeitszeitTarif { get => Einstellungen.Text("work_period") == "tarif"; set => Einstellungen["work_period"] = value ? "tarif" : "gesetz"; }
 
+    /// <summary>Verbindung zum Portal (Web-App der Mitarbeiter) – aus, solange sie niemand einschaltet.</summary>
+    public bool PortalAn { get => Einstellungen.Text("portal") == "1"; set => Einstellungen["portal"] = value ? "1" : ""; }
+
     // ----------------------------------------------------------------- Für alle PCs gleiche Einstellungen
     /// <summary>
     /// Einstellungen, die für alle PCs gelten und über die Nextcloud verteilt werden (einstellungen.json im Plan-Ordner).
@@ -103,7 +106,7 @@ public sealed class LokaleDaten
     /// </summary>
     public static readonly string[] GemeinsameSchluessel =
     [
-        "firma", "holiday_state", "holiday_extra", "rest_hours", "work_period", "chief_mail",
+        "firma", "holiday_state", "holiday_extra", "rest_hours", "work_period", "portal", "chief_mail",
         "smtp_host", "smtp_port", "smtp_security", "smtp_user", "mail_from", "mail_subject", "mail_body",
     ];
 

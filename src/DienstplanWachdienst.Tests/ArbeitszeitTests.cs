@@ -166,4 +166,17 @@ public class ArbeitszeitTests
         Assert.False(Planlogik.UrlaubGesperrt(p, "e1", T(1, 13), "U"));   // nur im Plan, keine Abwesenheit
         Assert.False(Planlogik.UrlaubGesperrt(p, "e1", T(1, 12), "N2"));
     }
+
+    [Fact]
+    public void Zustimmung_aus_dem_Portal_gilt_fuer_den_Schnitt_aber_nie_ueber_10_Stunden_am_Tag()
+    {
+        var p = Plan();
+        Fuellen(p, 1, "N2", Enumerable.Range(1, 21));
+        Arbeitszeit Mit(string code, string antwort) => new(new Planlogik(p, new Feiertage("Schleswig-Holstein", "24.12., 31.12.")), false,
+            [new Core.Abgleich.ArbeitszeitZustimmung("a", "e1", T(1, 22), code, antwort)]);
+        Assert.Null(Mit("N2", "ja").Pruefen("e1", T(1, 22), "N2"));
+        Assert.NotNull(Mit("N2", "nein").Pruefen("e1", T(1, 22), "N2"));
+        Assert.NotNull(Mit("N2", "ja").Pruefen("e1", T(1, 23), "N2"));
+        Assert.True(Mit("L5", "ja").Pruefen("e1", T(1, 22), "L5")!.Tag);
+    }
 }

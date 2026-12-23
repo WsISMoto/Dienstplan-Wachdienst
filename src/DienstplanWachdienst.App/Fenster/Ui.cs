@@ -173,6 +173,21 @@ public static class Ui
         MessageBox.Show(Fenster(von)!, text, titel, MessageBoxButton.YesNo,
             warnung ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.Yes;
 
+    /// <summary>Anfrage an Mitarbeiter über das Portal ablegen und das Ergebnis melden.</summary>
+    public static async Task PortalAnfrageAsync(DependencyObject von, string danach, Func<Task> arbeit)
+    {
+        try
+        {
+            await arbeit();
+            Info(von, "Portal", $"Die Anfrage ist raus, der Mitarbeiter antwortet im Portal. {danach}\n\n" +
+                                "Antworten kommen nach spätestens 10 Minuten an, sofort über „Aktualisieren“ unter „Mehr“.");
+        }
+        catch (Exception ex) when (ex is AbgleichFehler or System.Net.Http.HttpRequestException or TaskCanceledException)
+        {
+            Fehler(von, "Anfrage fehlgeschlagen", ex.Message);
+        }
+    }
+
     /// <summary>Schreibschutz prüfen (guard): true = nicht bearbeiten.</summary>
     public static bool Gesperrt(DependencyObject? von)
     {

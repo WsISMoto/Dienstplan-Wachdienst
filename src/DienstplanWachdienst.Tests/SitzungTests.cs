@@ -24,7 +24,7 @@ public class SitzungTests : IDisposable
         public Task<bool?> ErsterAbgleichAsync() => Task.FromResult<bool?>(true);
     }
 
-    private PlanSitzung Sitzung(bool an = true, bool betrachter = false)
+    private PlanSitzung Sitzung(bool an = true, bool betrachter = false, bool portal = false)
     {
         _nc.Ordner.Add(O);
         var ablage = new Ablage(_ordner);
@@ -35,8 +35,9 @@ public class SitzungTests : IDisposable
         g.Lokal.Bearbeiter = "Büro";
         g.Lokal.AbgleichAn = an;
         g.Lokal.NurAnsehen = betrachter;
+        g.Lokal.PortalAn = portal;
         g.Plan.Wurzel.Liste("employees").Add(new JsonObject { ["id"] = "e1", ["name"] = "Ben" });
-        return new PlanSitzung(ablage, g, l => new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, _nc), l));
+        return new PlanSitzung(ablage, g, l => new PlanAbgleich(new WebDav(FakeNextcloud.Zugang, _nc), l) { PortalWarten = TimeSpan.Zero });
     }
 
     [Fact]
@@ -226,5 +227,73 @@ public class SitzungTests : IDisposable
         _nc.Immer = System.Net.HttpStatusCode.Unauthorized;
         Assert.StartsWith("Anmeldung abgelehnt", await PlanSitzung.VerbindungTestenAsync(FakeNextcloud.Zugang, _nc));
         Assert.StartsWith("Bitte", await PlanSitzung.VerbindungTestenAsync(new NextcloudZugang("", "", ""), _nc));
+    }
+
+    [Fact]
+    public async Task Portal_Aenderung_wird_uebernommen_hochgeladen_und_bestaetigt()
+    {
+        var s = Sitzung(portal: true);
+        await s.VerbindenAsync(new Fragen());
+        _nc.Ordner.Add($"{O}/aenderungen");
+        _nc.Setzen($"{O}/aenderungen/x1.json",
+            """{"id":"x1","zeit":"2026-12-01T09:00:00Z","von":"Portal","monat":"2026-12","emp":"e1","tag":"5","alt":"","neu":"N1","absenz":{"id":"q1","von":"2026-12-05","bis":"2026-12-05"}}""");
+        var neuGezeichnet = 0;
+        s.PlanGeaendert += () => neuGezeichnet++;
+        await s.PortalAbrufAsync();
+        Assert.Equal("N1", s.Plan.Eintrag("2026-12", "e1", 5));
+        Assert.Equal(1, neuGezeichnet);
+        Assert.Equal(("e1", "2026-12-05"), (Assert.Single(s.Plan.Abwesenheiten).MitarbeiterId, s.Plan.Abwesenheiten.Single().Von));
+        Assert.Contains("\"N1\"", _nc.Text($"{O}/daten.json"));
+        Assert.False(_nc.Dateien.ContainsKey($"{O}/aenderungen/x1.json"));
+        Assert.True(_nc.Dateien.ContainsKey($"{O}/aenderungen/ergebnis/x1.json"));
+        Assert.StartsWith("Aus dem Portal: ✓", s.StatusText);
+    }
+
+    [Fact]
+    public async Task Bearbeitender_PC_laedt_Antworten_aus_dem_Portal_nach()
+    {
+        var s = Sitzung(portal: true);
+        _nc.Setzen($"{O}/portal.json", """{"antraege":"/Z/Antraege"}""");
+        await s.VerbindenAsync(new Fragen());
+        Assert.Empty(s.Zustimmungen);
+        var pfad = PortalAustausch.Aufloesen(O, "/Z/Antraege");
+        _nc.Setzen($"{pfad}/zustimmung.json",
+            """{"anfragen":[{"id":"a","dienstplan_id":"e1","von":"2026-12-21","bis":"2026-12-22","antwort":"ja"}]}""");
+        await s.AktualisierenAsync(new Fragen());
+        Assert.Equal("ja", Assert.Single(s.Zustimmungen).Antwort);
+        Assert.True(s.SperreGehalten);
+    }
+
+    [Fact]
+    public async Task Ohne_Portal_Verbindung_bleiben_Portal_Dateien_unberuehrt()
+    {
+        var s = Sitzung();
+        _nc.Setzen($"{O}/portal.json", """{"antraege":"/Z/Antraege"}""");
+        _nc.Ordner.Add($"{O}/aenderungen");
+        _nc.Setzen($"{O}/aenderungen/x1.json", """{"id":"x1","von":"Portal","monat":"2026-12","emp":"e1","tag":"5","alt":"","neu":"N1"}""");
+        await s.VerbindenAsync(new Fragen());
+        await s.PortalAbrufAsync();
+        s.Plan.Setzen("2026-12", "e1", 3, "T1");
+        s.Gespeichert();
+        Assert.True(await s.HochladenAsync());
+        Assert.False(s.PortalAn);
+        Assert.Equal("", s.Plan.Eintrag("2026-12", "e1", 5));
+        Assert.True(_nc.Dateien.ContainsKey($"{O}/aenderungen/x1.json"));
+        Assert.DoesNotContain(_nc.Protokoll, z => z.Contains("portal.json") || z.Contains("aenderungen") || z.Contains("Antraege"));
+    }
+
+    [Fact]
+    public async Task Portal_ausschalten_leert_die_Anzeige_und_gilt_fuer_alle_PCs()
+    {
+        var s = Sitzung(portal: true);
+        _nc.Setzen($"{O}/portal.json", """{"antraege":"/Z/Antraege"}""");
+        _nc.Setzen($"{PortalAustausch.Aufloesen(O, "/Z/Antraege")}/offen.json",
+            """{"antraege":[{"dienstplan_id":"e1","art":"urlaub","von":"2026-12-28","bis":"2026-12-30"}]}""");
+        await s.VerbindenAsync(new Fragen());
+        Assert.Single(s.OffeneAntraege);
+        s.Lokal.PortalAn = false;
+        await s.EinstellungenUebernehmenAsync(true, false, new Fragen(), gemeinsameGeaendert: true);
+        Assert.Empty(s.OffeneAntraege);
+        Assert.Equal("", (string)JsonNode.Parse(_nc.Text($"{O}/einstellungen.json"))!["settings"]!["portal"]!);
     }
 }

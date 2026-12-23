@@ -14,15 +14,16 @@ public partial class HauptFenster : Window
     private readonly AbgleichDialoge _dialoge;
     private bool _schliessenErlaubt;
 
-    // Zeitgeber: Hochladen gebündelt, Sperre erneuern, Betrachter-Ansicht
+    // Zeitgeber: Hochladen gebündelt, Sperre erneuern, Portal-Änderungen, Betrachter-Ansicht
     private readonly DispatcherTimer _hochladen = new();
     private readonly DispatcherTimer _herzschlag = new() { Interval = PlanAbgleich.Herzschlag };
+    private readonly DispatcherTimer _portal = new();
     private readonly DispatcherTimer _betrachter = new() { Interval = PlanSitzung.BetrachterAktualisieren };
 
     private static PlanSitzung S => App.Sitzung;
 
     /// <summary>Seiten der Seitenleiste.</summary>
-    public enum Seite { Plan, Mitarbeiter, Dienstarten, Abwesenheiten, Einstellungen }
+    public enum Seite { Plan, Mitarbeiter, Dienstarten, Abwesenheiten, Zeiten, Dokumente, Einstellungen }
 
     /// <summary>Angezeigter Planmonat (bleibt beim Seitenwechsel erhalten).</summary>
     public (int Jahr, int Monat) PlanMonat { get; set; } = (DateTime.Today.Year, DateTime.Today.Month);
@@ -38,6 +39,7 @@ public partial class HauptFenster : Window
 
         _hochladen.Tick += async (_, _) => { _hochladen.Stop(); await HochladenAsync(); };
         _herzschlag.Tick += async (_, _) => await S.HerzschlagAsync();
+        _portal.Tick += async (_, _) => { _portal.Interval = PlanAbgleich.PortalAbfrage; await S.PortalAbrufAsync(); };
         _betrachter.Tick += async (_, _) =>
         {
             if (S.Lokal.AbgleichAn && S.Lokal.NurAnsehen) await VerbindenAsync();
@@ -65,6 +67,8 @@ public partial class HauptFenster : Window
             _ when sender == NavMitarbeiter => new MitarbeiterSeite(this),
             _ when sender == NavSchichten => new DienstartenSeite(this),
             _ when sender == NavAbwesenheiten => new AbwesenheitenSeite(this),
+            _ when sender == NavZeiten => new SollIstSeite(this),
+            _ when sender == NavDokumente => new DokumenteSeite(),
             _ => new EinstellungenSeite(this),
         };
         Inhalt.Content = seite;
@@ -77,6 +81,8 @@ public partial class HauptFenster : Window
             Seite.Mitarbeiter => NavMitarbeiter,
             Seite.Dienstarten => NavSchichten,
             Seite.Abwesenheiten => NavAbwesenheiten,
+            Seite.Zeiten => NavZeiten,
+            Seite.Dokumente => NavDokumente,
             Seite.Einstellungen => NavEinstellungen,
             _ => NavPlan,
         }).IsChecked = true;
@@ -103,6 +109,8 @@ public partial class HauptFenster : Window
         StatusZeile.Text = S.StatusText.Length > 0 ? S.StatusText : "Bereit";
         StatusZeile.SetResourceReference(TextBlock.ForegroundProperty, fehler ? "Dw.Alarm" : "Dw.TextGedimmt");
         Title = S.NurLesen ? $"{Programm.Name} {Programm.Version} – NUR LESEN ({S.NurLesenGrund})" : $"{Programm.Name} {Programm.Version}";
+        NavZeiten.Visibility = NavDokumente.Visibility = S.PortalAn ? Visibility.Visible : Visibility.Collapsed;
+        if (!S.PortalAn && (NavZeiten.IsChecked == true || NavDokumente.IsChecked == true)) NavPlan.IsChecked = true;
         AktualisierenKnopf.Visibility = S.Lokal.AbgleichAn && !S.AbgleichAktiv ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -116,6 +124,7 @@ public partial class HauptFenster : Window
             Close();
             return;
         }
+        if (S.MailGeaendert) { S.MailGeaendert = false; PlanGespeichert(); }   // Adressen aus dem Portal übernommen
         ZeitgeberStarten();
     }
 
@@ -123,6 +132,7 @@ public partial class HauptFenster : Window
     {
         _hochladen.Stop();
         _herzschlag.Stop();
+        _portal.Stop();
         _betrachter.Stop();
     }
 
@@ -131,6 +141,8 @@ public partial class HauptFenster : Window
         if (S.AbgleichAktiv)
         {
             _herzschlag.Start();
+            _portal.Interval = PlanSitzung.ErsterPortalAbruf;
+            _portal.Start();   // tut nichts, solange die Portal-Verbindung aus ist
         }
         else if (S.Lokal.AbgleichAn && S.Lokal.NurAnsehen)
         {
@@ -165,6 +177,7 @@ public partial class HauptFenster : Window
         if (nurSpeichern)
         {
             await S.EinstellungenWeitergebenAsync(gemeinsameGeaendert);
+            AbgleichAnzeigen();
             return;
         }
         ZeitgeberAnhalten();
@@ -212,6 +225,7 @@ public partial class HauptFenster : Window
     /// <summary>Alle Seiten einmal aufbauen und beenden (Prüfung nach dem Bauen).</summary>
     public void Startprobe()
     {
+        S.Lokal.PortalAn = S.Lokal.AbgleichAn = true;   // auch die Portal-Seiten aufbauen; wird nicht gespeichert
         foreach (var s in Enum.GetValues<Seite>()) SeiteZeigen(s);
         UpdateLayout();
         Close();

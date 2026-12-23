@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using DienstplanWachdienst.Common.Nextcloud;
 using DienstplanWachdienst.Core.Daten;
+using DienstplanWachdienst.Core.Plan;
 
 namespace DienstplanWachdienst.Core.Abgleich;
 
@@ -39,21 +41,36 @@ public sealed record AbgleichErgebnis(AbgleichZustand Zustand, string Grund, Pla
     public string? Fehler { get; init; }
 }
 
+/// <summary>Eine wartende Änderung aus dem Portal (aenderungen/&lt;id&gt;.json), z. B. ein genehmigter Urlaubstag.</summary>
+public sealed record PortalAenderung(string Datei, JsonObject Inhalt);
+
+/// <summary>Ergebnis einer übernommenen Portal-Änderung (für aenderungen/ergebnis/&lt;id&gt;.json).</summary>
+public sealed record PortalErgebnis(string Datei, string Id, bool Ok, string Text);
+
 /// <summary>
 /// Gemeinsamer Plan auf der Nextcloud: Wer bearbeitet, legt sperre.json an (If-None-Match: *) und erneuert sie alle 10 Minuten.
-/// Ohne Lebenszeichen seit 30 Minuten gilt sie als veraltet.
+/// Ohne Lebenszeichen seit 30 Minuten gilt sie als veraltet. Das Portal sperrt nur kurz (host „Portal“) oder legt
+/// Änderungen in aenderungen/ ab, die der PC mit der Sperre übernimmt.
 /// </summary>
-public sealed class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? sicherungsOrdner = null)
+public sealed partial class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? sicherungsOrdner = null)
 {
     public const string SperrName = "sperre.json";
     public const string DatenName = "daten.json";
     public const int VeraltetNachMinuten = 30;
     public static readonly TimeSpan Herzschlag = TimeSpan.FromMinutes(10);
+    public const string AenderungsOrdner = "aenderungen";
+    /// <summary>Kennung des Portals in sperre.json (host) und aenderungen/ (von).</summary>
+    public const string PortalHost = "Portal";
+    public static readonly TimeSpan PortalAbfrage = TimeSpan.FromMinutes(1);
+
+    /// <summary>Wartezeit, während das Portal speichert (Tests setzen sie auf 0).</summary>
+    public TimeSpan PortalWarten { get; init; } = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>Kennung dieses PCs in der Sperre.</summary>
     public static string Host => $"{Environment.MachineName} ({Programm.Name})";
 
     private string Ordner => lokal.Ordner.Trim('/');
+    private WebDav Dav => dav;   // für PortalAustausch.cs
     private string Pfad(string name) => $"{Ordner}/{name}";
 
     public static string UtcJetzt() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -165,20 +182,43 @@ public sealed class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? sicherun
             }
             if (!meine && info is not null)
             {
+                if (!IstMeine(info) && info.Text("host") == PortalHost && MinutenSeit(info.Text("beat")) <= VeraltetNachMinuten)
+                {
+                    // Das Portal sperrt nur für ein paar Sekunden, während es speichert – kurz warten
+                    for (var i = 0; i < 8; i++)
+                    {
+                        fragen.Status("Nextcloud: Portal speichert gerade – warte kurz …");
+                        await Task.Delay(PortalWarten).ConfigureAwait(false);
+                        var (_, info2, _) = await JsonLesenAsync(Pfad(SperrName)).ConfigureAwait(false);
+                        if (info2 is null)
+                        {
+                            meine = Ok(await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt(), nurWennNeu: true).ConfigureAwait(false));
+                            if (!meine) (_, info2, _) = await JsonLesenAsync(Pfad(SperrName)).ConfigureAwait(false);
+                        }
+                        if (meine || info2 is null || info2.Text("host") != PortalHost)
+                        {
+                            info = info2 ?? info;
+                            break;
+                        }
+                    }
+                }
                 if (!meine)
                 {
-                    var alter = MinutenSeit(info.Text("beat"));
-                    if (IstMeine(info))
-                        meine = true;
-                    else if (alter > VeraltetNachMinuten)
-                        meine = await fragen.VeralteteSperreUebernehmenAsync(Wer(info), (int)alter).ConfigureAwait(false);
-                    else
+                    if (!meine)
                     {
-                        var wahl = await fragen.GesperrtAsync(Wer(info)).ConfigureAwait(false);
-                        if (wahl == SperrWahl.Beenden) return new(AbgleichZustand.Beenden, "", null, gefunden);
-                        meine = wahl == SperrWahl.Uebernehmen;
+                        var alter = MinutenSeit(info.Text("beat"));
+                        if (IstMeine(info))
+                            meine = true;
+                        else if (alter > VeraltetNachMinuten)
+                            meine = await fragen.VeralteteSperreUebernehmenAsync(Wer(info), (int)alter).ConfigureAwait(false);
+                        else
+                        {
+                            var wahl = await fragen.GesperrtAsync(Wer(info)).ConfigureAwait(false);
+                            if (wahl == SperrWahl.Beenden) return new(AbgleichZustand.Beenden, "", null, gefunden);
+                            meine = wahl == SperrWahl.Uebernehmen;
+                        }
+                        if (meine) await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt()).ConfigureAwait(false);
                     }
-                    if (meine) await JsonSchreibenAsync(Pfad(SperrName), SperrInhalt()).ConfigureAwait(false);
                 }
             }
 
@@ -291,6 +331,90 @@ public sealed class PlanAbgleich(WebDav dav, LokaleDaten lokal, string? sicherun
         }
         catch (IOException)
         {
+        }
+    }
+
+    // ----------------------------------------------------------------- Änderungen aus dem Portal
+    /// <summary>Wartende Änderungen aus dem Portal, älteste zuerst.</summary>
+    public async Task<List<PortalAenderung>> PortalAenderungenHolenAsync()
+    {
+        var liste = new List<PortalAenderung>();
+        if (!lokal.PortalAn) return liste;
+        foreach (var e in await dav.ListeAsync(Pfad(AenderungsOrdner)).ConfigureAwait(false))
+        {
+            if (e.IstOrdner || !e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+            var (st, obj, _) = await JsonLesenAsync($"{Pfad(AenderungsOrdner)}/{e.Name}").ConfigureAwait(false);
+            if (st == 200 && obj is not null) liste.Add(new PortalAenderung(e.Name, obj));
+        }
+        return [.. liste.OrderBy(a => a.Inhalt.Text("zeit"), StringComparer.Ordinal).ThenBy(a => a.Datei, StringComparer.Ordinal)];
+    }
+
+    [GeneratedRegex(@"[^\w-]")] private static partial Regex UnerlaubteZeichen();
+
+    /// <summary>Kennung für die Ergebnisdatei.</summary>
+    public static string ErgebnisId(PortalAenderung a)
+    {
+        var roh = a.Inhalt.Text("id");
+        if (roh.Length == 0) roh = a.Datei.Contains('.') ? a.Datei[..a.Datei.LastIndexOf('.')] : a.Datei;
+        var id = UnerlaubteZeichen().Replace(roh, "");
+        return id.Length > 0 ? id : Guid.NewGuid().ToString("N");
+    }
+
+    /// <summary>
+    /// Übernimmt eine Portal-Änderung in den Plan – nur wenn der Tag noch den alten Eintrag hat.
+    /// Genehmigter Urlaub bleibt gesperrt, bis der Mitarbeiter zustimmt; Entscheidungen der Leitung im Portal (z. B. krank) gelten.
+    /// </summary>
+    public static (bool Ok, string Text) PortalAenderungAnwenden(Plandaten plan, JsonObject ch,
+        IEnumerable<UrlaubZustimmung>? zustimmungen = null, Arbeitszeit? arbeitszeit = null)
+    {
+        string monat = ch.Text("monat"), tagText = ch.Text("tag");
+        int jahr, mon, tag;
+        try
+        {
+            var teile = monat.Split('-');
+            if (teile.Length != 2) throw new FormatException();
+            (jahr, mon, tag) = (int.Parse(teile[0], CultureInfo.InvariantCulture), int.Parse(teile[1], CultureInfo.InvariantCulture),
+                int.Parse(tagText, CultureInfo.InvariantCulture));
+            if (mon is < 1 or > 12 || tag < 1 || tag > DateTime.DaysInMonth(jahr, mon)) throw new FormatException();
+        }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentOutOfRangeException)
+        {
+            return (false, "ungültige Änderung");
+        }
+        var ma = plan.MitarbeiterMitId(ch.Text("emp"));
+        var name = ma?.Name ?? (ch.Text("emp_name") is { Length: > 0 } n ? n : "?");
+        string alt = ch.Text("alt"), neu = ch.Text("neu");
+        var was = $"{name} {tag}.{mon}.: {(alt.Length > 0 ? alt : "leer")} → {(neu.Length > 0 ? neu : "leer")}";
+        if (ma is null) return (false, $"{was} – Mitarbeiter gibt es nicht mehr");
+        if (Planlogik.Teile(neu).FirstOrDefault(c => plan.DienstartMitCode(c) is null) is { } fehlt)
+            return (false, $"{was} – Dienstart {fehlt} gibt es nicht");
+        var jetzt = plan.Eintrag(monat, ma.Id, tag);
+        if (jetzt == neu) return (true, $"{was} (stand schon so im Plan)");
+        if (jetzt != alt) return (false, $"{was} – nicht übernommen, im Plan steht inzwischen {(jetzt.Length > 0 ? jetzt : "nichts")}");
+        if (ch.Text("von") != PortalHost && Planlogik.UrlaubGesperrt(plan, ma.Id, new DateOnly(jahr, mon, tag), jetzt, zustimmungen ?? []))
+            return (false, $"{was} – nicht übernommen, genehmigter Urlaub (erst nach Zustimmung des Mitarbeiters)");
+        if (arbeitszeit?.Pruefen(ma.Id, new DateOnly(jahr, mon, tag), neu) is { } zuViel)
+            return (false, $"{was} – nicht übernommen, Arbeitszeit: {zuViel.Text}");
+        plan.Setzen(monat, ma.Id, tag, neu);
+        // Genehmigter Antrag: auch den Zeitraum unter „Abwesenheiten“ eintragen, einmal für alle Tage des Antrags
+        if (ch["absenz"] is JsonObject ab && ab.Text("id").Length > 0 && plan.Abwesenheiten.All(a => a.Id != ab.Text("id")))
+            plan.Wurzel.Liste("absences").Add(new JsonObject
+            {
+                ["id"] = ab.Text("id"), ["emp"] = ma.Id, ["code"] = neu, ["von"] = ab.Text("von"), ["bis"] = ab.Text("bis"),
+            });
+        return (true, was);
+    }
+
+    /// <summary>Ergebnisse ablegen und die übernommenen Änderungen löschen.</summary>
+    public async Task PortalErgebnisseAblegenAsync(IReadOnlyList<PortalErgebnis> erledigt)
+    {
+        if (erledigt.Count == 0) return;
+        await dav.OrdnerAnlegenAsync($"{Pfad(AenderungsOrdner)}/ergebnis").ConfigureAwait(false);
+        foreach (var e in erledigt)
+        {
+            await JsonSchreibenAsync($"{Pfad(AenderungsOrdner)}/ergebnis/{e.Id}.json",
+                new JsonObject { ["id"] = e.Id, ["ok"] = e.Ok, ["text"] = e.Text, ["zeit"] = UtcJetzt() }).ConfigureAwait(false);
+            await dav.LoeschenAsync($"{Pfad(AenderungsOrdner)}/{e.Datei}").ConfigureAwait(false);
         }
     }
 }

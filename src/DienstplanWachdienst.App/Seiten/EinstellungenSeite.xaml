@@ -108,6 +108,9 @@
                         <TextBox x:Name="Ordner"/>
                         <TextBlock Text="Dein Name (Bearbeiter)" Style="{StaticResource Feld}"/>
                         <TextBox x:Name="Bearbeiter"/>
+                        <CheckBox x:Name="PortalAn" Content="Mit dem Portal verbinden (Web-App für Mitarbeiter, gilt für alle PCs)"/>
+                        <TextBlock Style="{StaticResource Dw.Stil.Hinweis}" TextWrapping="Wrap"
+                                   Text="Nur einschalten, wenn „Portal Wachdienst“ auf eurem Server läuft und denselben Nextcloud-Ordner benutzt. Dann kommen Anträge, Stempelzeiten und Dokumente dazu."/>
                     </StackPanel>
                 </Border>
 

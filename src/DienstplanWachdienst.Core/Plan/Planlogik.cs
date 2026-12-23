@@ -101,13 +101,15 @@ public sealed partial class Planlogik(Plandaten daten, Feiertage? feiertage = nu
     /// Steht an dem Tag genehmigter Urlaub (Abwesenheit mit einer Dienstart „…Urlaub…“, Zelle trägt dieses Kürzel)?
     /// Solche Tage ändert das Programm nur nach Rückfrage.
     /// </summary>
-    public static bool UrlaubGesperrt(Plandaten plan, string mitarbeiterId, DateOnly tag, string zelle)
+    public static bool UrlaubGesperrt(Plandaten plan, string mitarbeiterId, DateOnly tag, string zelle,
+        IEnumerable<Abgleich.UrlaubZustimmung>? zustimmungen = null)
     {
         var codes = plan.Dienstarten.Where(d => d.Name.Contains("urlaub", StringComparison.OrdinalIgnoreCase)).Select(d => d.Code).ToHashSet();
         if (codes.Count == 0 || !Teile(zelle).Any(codes.Contains)) return false;
         var iso = tag.ToString("yyyy-MM-dd");
         bool Deckt(string von, string bis) => string.CompareOrdinal(von, iso) <= 0 && string.CompareOrdinal(iso, bis) <= 0;
-        return plan.Abwesenheiten.Any(a => a.MitarbeiterId == mitarbeiterId && codes.Contains(a.Code) && Deckt(a.Von, a.Bis));
+        return plan.Abwesenheiten.Any(a => a.MitarbeiterId == mitarbeiterId && codes.Contains(a.Code) && Deckt(a.Von, a.Bis))
+            && zustimmungen?.Any(z => z.DienstplanId == mitarbeiterId && z.Antwort == "ja" && z.Von <= tag && tag <= z.Bis) != true;
     }
 
     public static string Verbinden(IEnumerable<string> codes) => string.Join(Plus, codes.Where(c => c.Length > 0));
@@ -405,6 +407,33 @@ public sealed partial class Planlogik(Plandaten daten, Feiertage? feiertage = nu
         var g = sh.Text("gruppe");
         if (g.Length > 0 && cov.Any(kv => kv.Key != code && dienste[kv.Key].Text("gruppe") == g && kv.Value[idx] > 0)) return false;
         return !Abgedeckt(dienste, cov, code, idx, vortag);
+    }
+
+    /// <summary>Dienste, die an einem Tag noch nicht ausreichend besetzt sind – für „Offene Dienste“ im Portal.</summary>
+    public sealed record OffenerDienst(DateOnly Datum, string Code, string Name, string Start, string Ende);
+
+    /// <summary>Unterbesetzte Dienste von <paramref name="ab"/> an für <paramref name="tage"/> Tage (nur Dienste mit Soll; Gruppenregeln nicht).</summary>
+    public List<OffenerDienst> OffeneDienste(DateOnly ab, int tage)
+    {
+        var aus = new List<OffenerDienst>();
+        var bis = ab.AddDays(tage - 1);
+        for (var mo = new DateOnly(ab.Year, ab.Month, 1); mo <= bis; mo = mo.AddMonths(1))
+        {
+            var key = Plandaten.MonatsSchluessel(mo.Year, mo.Month);
+            var dienste = Dienstarten(key);
+            var cov = Besetzung(mo.Year, mo.Month);
+            var vortag = VortagesBesetzung(mo.Year, mo.Month);
+            for (var d = 1; d <= DateTime.DaysInMonth(mo.Year, mo.Month); d++)
+            {
+                var datum = new DateOnly(mo.Year, mo.Month, d);
+                if (datum < ab || datum > bis) continue;
+                foreach (var (code, sh) in dienste)
+                    if (cov.ContainsKey(code) && Benoetigt(sh, datum) && Unterbesetzt(dienste, cov, code, d - 1, datum, vortag)
+                        && sh.Text("start").Length > 0 && sh.Text("end").Length > 0)
+                        aus.Add(new OffenerDienst(datum, code, sh.Text("name"), sh.Text("start"), sh.Text("end")));
+            }
+        }
+        return aus;
     }
 
     private static int ZahlAus(string s) => int.TryParse(s, out var v) ? v : int.MaxValue;

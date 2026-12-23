@@ -1,0 +1,98 @@
+{
+ "format": 1,
+ "monat": "2026-12",
+ "abgeschlossen": false,
+ "erstellt": "2026-12-23T08:45:58Z",
+ "mitarbeiter": [
+  {
+   "dienstplan_id": "e01",
+   "personalnr": "17",
+   "name": "Anna Probe",
+   "email": "",
+   "soll": 960,
+   "soll_quelle": "dienstplan",
+   "ist": 460,
+   "saldo": -500,
+   "nacht": 0,
+   "nacht_0_4": 0,
+   "sonntag": 0,
+   "feiertag": 0,
+   "pause": 30,
+   "bereitschaft": 0,
+   "hinweise": [],
+   "schichten": [
+    {
+     "start": "2026-12-01T06:00",
+     "ende": "2026-12-01T14:10",
+     "arbeit": 460,
+     "pause": 30,
+     "bereitschaft": 0,
+     "hinweise": []
+    }
+   ]
+  },
+  {
+   "dienstplan_id": "e02",
+   "personalnr": "23",
+   "name": "Ben Beispiel",
+   "email": "",
+   "soll": 480,
+   "soll_quelle": "dienstplan",
+   "ist": 480,
+   "saldo": 0,
+   "nacht": 480,
+   "nacht_0_4": 240,
+   "sonntag": 0,
+   "feiertag": 360,
+   "pause": 0,
+   "bereitschaft": 0,
+   "hinweise": [],
+   "schichten": [
+    {
+     "start": "2026-12-24T22:00",
+     "ende": "2026-12-25T06:00",
+     "arbeit": 480,
+     "pause": 0,
+     "bereitschaft": 0,
+     "hinweise": []
+    }
+   ]
+  },
+  {
+   "dienstplan_id": "",
+   "personalnr": "31",
+   "name": "Olga Muster",
+   "email": "",
+   "soll": 9600,
+   "soll_quelle": "fest",
+   "ist": 0,
+   "saldo": -9600,
+   "nacht": 0,
+   "nacht_0_4": 0,
+   "sonntag": 0,
+   "feiertag": 0,
+   "pause": 0,
+   "bereitschaft": 0,
+   "hinweise": [],
+   "schichten": []
+  },
+  {
+   "dienstplan_id": "",
+   "personalnr": "",
+   "name": "Paul Ohne",
+   "email": "",
+   "soll": 0,
+   "soll_quelle": "unbekannt",
+   "ist": 0,
+   "saldo": null,
+   "nacht": 0,
+   "nacht_0_4": 0,
+   "sonntag": 0,
+   "feiertag": 0,
+   "pause": 0,
+   "bereitschaft": 0,
+   "hinweise": [],
+   "schichten": []
+  }
+ ]
+}

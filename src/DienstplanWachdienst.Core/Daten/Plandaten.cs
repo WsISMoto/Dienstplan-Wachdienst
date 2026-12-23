@@ -5,16 +5,18 @@ namespace DienstplanWachdienst.Core.Daten;
 
 /// <summary>
 /// Der gemeinsame Plan (daten.json):
-/// <c>{employees, shifts, plans, month_shifts, absences, group_rules, work_notes}</c>.
+/// <c>{employees, shifts, plans, month_shifts, absences, group_rules, work_notes, published}</c>.
 /// Hält das JSON selbst; die Klassen unten sind nur bequeme Zugriffe darauf.
 /// </summary>
 public sealed class Plandaten
 {
     /// <summary>Vermerke „trotz Überschreitung der Arbeitszeit eingetragen“.</summary>
     public const string VermerkSchluessel = "work_notes";
+    /// <summary>Freigegebene Monate – das Portal zeigt künftige Monate erst damit an.</summary>
+    public const string VeroeffentlichtSchluessel = "published";
 
     public static readonly string[] GemeinsameSchluessel =
-        ["employees", "shifts", "plans", "month_shifts", "absences", "group_rules", VermerkSchluessel];
+        ["employees", "shifts", "plans", "month_shifts", "absences", "group_rules", VermerkSchluessel, VeroeffentlichtSchluessel];
 
     public JsonObject Wurzel { get; }
 
@@ -52,7 +54,7 @@ public sealed class Plandaten
     {
         var o = new JsonObject();
         foreach (var k in GemeinsameSchluessel)
-            if (Wurzel.ContainsKey(k) || k != VermerkSchluessel) o[k] = Wurzel[k]?.DeepClone();
+            if (Wurzel.ContainsKey(k) || k is not (VermerkSchluessel or VeroeffentlichtSchluessel)) o[k] = Wurzel[k]?.DeepClone();
         return o;
     }
 
@@ -86,6 +88,18 @@ public sealed class Plandaten
         if (string.IsNullOrEmpty(code)) tage.Remove(tag.ToString());
         else tage[tag.ToString()] = code;
     }
+
+    /// <summary>
+    /// Monat für die Mitarbeiter freigeben: published[JJJJ-MM] = {zeit, von, versendet: false}. Das Portal legt daraufhin
+    /// die Pläne als PDF ab und benachrichtigt die Mitarbeiter (plan_veroeffentlichen.py).
+    /// </summary>
+    public void Veroeffentlichen(string monat, string von, string? zeitUtc = null) =>
+        Wurzel.Unterobjekt(VeroeffentlichtSchluessel)[monat] = new JsonObject
+        {
+            ["zeit"] = zeitUtc ?? DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+            ["von"] = von,
+            ["versendet"] = false,
+        };
 
     // ----------------------------------------------------------------- Vermerke zur Arbeitszeit
     public IEnumerable<Arbeitszeitvermerk> Vermerke =>

@@ -1,0 +1,6 @@
+{
+ "format": 1,
+ "soll_ist": "../Portal-Wachdienst/Zeiterfassung/Soll-Ist",
+ "antraege": "../Portal-Wachdienst/Zeiterfassung/Antraege",
+ "unterlagen_eingang": "../Portal-Wachdienst/Unterlagen-Eingang"
+}

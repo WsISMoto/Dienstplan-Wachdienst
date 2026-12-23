@@ -30,7 +30,7 @@ public partial class EinstellungenSeite : UserControl
 
     /// <summary>Felder, die für alle PCs gelten (kommen über die Nextcloud vom bearbeitenden PC).</summary>
     private Control[] GemeinsameFelder =>
-        [Firma, Bundesland, ExtraTage, Ruhezeit, ArbeitszeitRegel, ChefMail, SmtpHost, SmtpPort, SmtpSicherheit, SmtpBenutzer, Absender, Betreff, MailText];
+        [Firma, Bundesland, ExtraTage, Ruhezeit, ArbeitszeitRegel, ChefMail, SmtpHost, SmtpPort, SmtpSicherheit, SmtpBenutzer, Absender, Betreff, MailText, PortalAn];
 
     private void Fuellen()
     {
@@ -62,6 +62,7 @@ public partial class EinstellungenSeite : UserControl
         NurAnsehen.IsChecked = L.NurAnsehen;
         Ordner.Text = L.Ordner;
         Bearbeiter.Text = L.Bearbeiter;
+        PortalAn.IsChecked = L.PortalAn;
     }
 
     /// <summary>Felder übernehmen; gibt (Abgleich war an, war Betrachter, gemeinsame Einstellungen geändert) zurück.</summary>
@@ -102,6 +103,7 @@ public partial class EinstellungenSeite : UserControl
         L.NurAnsehen = NurAnsehen.IsChecked == true;
         L.Ordner = Ordner.Text;
         L.Bearbeiter = Bearbeiter.Text;
+        L.PortalAn = PortalAn.IsChecked == true;
         // Neuer PC: Nextcloud-Zugang gerade eingetragen, noch kein eigener Plan → gemeinsamen Plan gleich laden
         if (!zugangVorher && L.Zugang.Vollstaendig && !L.AbgleichAn && !App.Sitzung.Plan.HatInhalt)
         {

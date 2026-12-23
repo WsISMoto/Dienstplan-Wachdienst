@@ -270,17 +270,39 @@ public static class ArbeitszeitMeldung
         var was = ueber.Count == 1 ? "Dieser Dienst überschreitet" : $"{ueber.Count} Dienste überschreiten";
         if (!Ui.Frage(besitzer, "Arbeitszeit", $"{was} die Arbeitszeitgrenze:\n\n{Liste(ueber)}\n\n" +
                 "Trotzdem eintragen? Die Verantwortung liegt bei der Planung, die Entscheidung wird im Plan vermerkt.\n" +
-                "Nein = diese Dienste bleiben draußen.", warnung: true)) return ueber;
+                "Nein = diese Dienste bleiben draußen.", warnung: true))
+        {
+            Anfragen(besitzer, ueber);
+            return ueber;
+        }
         Arbeitszeit.TrotzdemEintragen(S.Plan, ueber, S.Lokal.Bearbeiter);
         return [];
+    }
+
+    /// <summary>Mit Portal-Verbindung: Mitarbeiter fragen, ob sie dem Dienst über dem Schnitt zustimmen (nie bei über 10 Stunden am Tag).</summary>
+    private static async void Anfragen(DependencyObject besitzer, IReadOnlyList<Arbeitszeitsperre> weg)
+    {
+        var neu = weg.Where(w => !w.Problem.Tag && S.ArbeitszeitAntwort(w.Problem.Eid, w.Datum, w.Code) == "").ToList();
+        if (!S.PortalAn || neu.Count == 0 ||
+            !Ui.Frage(besitzer, "Arbeitszeit", $"Stattdessen die Zustimmung über das Portal anfragen ({neu.Count} Dienst(e))?\n\n" +
+                "Achtung: Auch mit Zustimmung kann der zu hohe Schnitt ein Verstoß bleiben.")) return;
+        await Ui.PortalAnfrageAsync(besitzer, "Nach einem Ja den Dienst noch einmal eintragen.", async () =>
+        {
+            foreach (var w in neu) await S.ArbeitszeitAnfragenAsync(w.Problem.Eid, w.Datum, w.Code, w.Problem.OhneName);
+        });
     }
 
     /// <summary>Kurzer Absatz für die Berichte von Automatik, Assistent, Vormonat und Import; "" = nichts ausgelassen.</summary>
     public static string Text(IReadOnlyList<Arbeitszeitsperre> weg) =>
         weg.Count == 0 ? "" : $"\n\nWegen der Arbeitszeit nicht eingetragen ({weg.Count}):\n" + Liste(weg);
 
+    private static string Antwort(Arbeitszeitsperre w) => S.ArbeitszeitAntwort(w.Problem.Eid, w.Datum, w.Code) switch
+    {
+        "offen" => " (Zustimmung angefragt)", "nein" => " (Mitarbeiter hat abgelehnt)", _ => "",
+    };
+
     private static string Liste(IReadOnlyList<Arbeitszeitsperre> l) =>
-        string.Join("\n", l.Take(8).Select(w => $"  {Ui.TagMonat(w.Datum)} {w.Code} – {w.Problem.Text}"))
+        string.Join("\n", l.Take(8).Select(w => $"  {Ui.TagMonat(w.Datum)} {w.Code} – {w.Problem.Text}{Antwort(w)}"))
         + (l.Count > 8 ? $"\n  … und {l.Count - 8} weitere" : "");
 }
 
